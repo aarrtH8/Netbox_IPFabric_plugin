@@ -13,11 +13,11 @@ from ipam.models import VLAN, VLANGroup
 from tenancy.models import Tenant, TenantGroup
 from extras.models import CustomField
 
-# Gestion de l'import L2VPN selon la version de NetBox
+# NetBox 4.x: L2VPN est dans vpn.models ; 3.x: ipam.models
 try:
-    from ipam.models import L2VPN
-except ImportError:
     from vpn.models import L2VPN
+except ImportError:
+    from ipam.models import L2VPN
 
 from .utils import parse_vlans, generate_vni, generate_vlan_name, generate_csv_row
 
