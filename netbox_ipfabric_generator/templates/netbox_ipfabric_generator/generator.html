@@ -1,0 +1,150 @@
+{% extends 'base/layout.html' %}
+{% load static %}
+
+{% block title %}IP Fabric CSV Tool{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <div class="row">
+        <div class="col-12 col-xl-10 offset-xl-1">
+            
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h3 class="card-title"><i class="mdi mdi-plus-box"></i> Génération et Import Direct</h3>
+                </div>
+                <div class="card-body">
+                    <form id="vlanForm" method="post">
+                        {% csrf_token %}
+                        <div class="row">
+                            <div class="col-md-4 mb-3"><label class="form-label">Datacenter</label>{{ form.datacenter }}</div>
+                            <div class="col-md-4 mb-3"><label class="form-label">Périmètre</label>{{ form.perimetre }}</div>
+                            <div class="col-md-4 mb-3"><label class="form-label">Gateway</label>{{ form.gateway }}</div>
+                        </div>
+                        <div class="mb-4"><label class="form-label">VLAN IDs</label>{{ form.vlans }}</div>
+                        <div class="row g-3">
+                            <div class="col-md-6"><button type="button" id="validateBtn" class="btn btn-warning w-100">Valider et Importer Netbox</button></div>
+                            <div class="col-md-6"><button type="button" id="downloadBtn" class="btn btn-success w-100">Télécharger CSV IP Fabric</button></div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card border-primary mb-4">
+                <div class="card-header bg-primary text-white">
+                    <h3 class="card-title"><i class="mdi mdi-upload"></i> Import CSV depuis Cisco NDFC</h3>
+                </div>
+                <div class="card-body">
+                    <p>Utilisez cette fonction pour importer un fichier CSV exporté de NDFC directement dans Netbox.</p>
+                    <form action="{% url 'plugins:netbox_ipfabric_generator:import_ndfc_csv' %}" method="post" enctype="multipart/form-data">
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            {{ upload_form.csv_file }}
+                        </div>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="mdi mdi-database-import"></i> Lancer l'importation NDFC
+                        </button>
+                    </form>
+                </div>
+            </div>
+            
+            <div id="validationResults" class="card mb-4" style="display: none;">
+                <div class="card-header"><h5>Résultats Validation</h5></div>
+                <div class="card-body" id="validationContent"></div>
+            </div>
+            <div id="importResults" class="card mb-4" style="display: none;">
+                <div class="card-header bg-success text-white"><h5>Import Réussi</h5></div>
+                <div class="card-body" id="importContent"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><h5><i class="mdi mdi-help-circle"></i> Aide à l'import NDFC</h5></div>
+                <div class="card-body">
+                    <ul>
+                        <li>Le fichier doit être au format CSV (délimiteur virgule).</li>
+                        <li>Les colonnes obligatoires sont : <code>fabric</code>, <code>vlanId</code>, <code>vlanName</code>, <code>networkId</code>.</li>
+                        <li>Le <strong>VLAN Group</strong> doit exister (ex: FABRIC_DC1_EXT).</li>
+                        <li>Le <strong>Tenant</strong> est déduit du nom (4ème segment du vlanName).</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .vlan-list { max-height: 250px; overflow-y: auto; }
+    .vlan-item { padding: 8px; margin: 4px 0; border-radius: 4px; background: #f8f9fa; border-left: 4px solid #ccc; }
+    .vlan-item.new { background: #e8f5e9; border-left-color: #4caf50; }
+    .vlan-item.conflict { background: #fffde7; border-left-color: #fbc02d; }
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const validateBtn = document.getElementById('validateBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    
+    function getFormData() {
+        return {
+            datacenter: document.getElementById('id_datacenter').value,
+            perimetre: document.getElementById('id_perimetre').value,
+            gateway: document.getElementById('id_gateway').value,
+            vlans: document.getElementById('id_vlans').value,
+            csrfmiddlewaretoken: document.querySelector('[name=csrfmiddlewaretoken]').value
+        };
+    }
+
+    validateBtn.addEventListener('click', async function() {
+        const formData = getFormData();
+        if(!formData.gateway || !formData.vlans) { alert('Champs requis'); return; }
+        
+        validateBtn.disabled = true;
+        try {
+            const res = await fetch('{% url "plugins:netbox_ipfabric_generator:validate_import" %}', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: new URLSearchParams(formData)
+            });
+            const data = await res.json();
+            if(data.valid) {
+                let html = `<div class="alert alert-info">Total: ${data.summary.total} | Nouveaux: ${data.summary.new}</div>`;
+                if(data.new_vlans.length > 0) {
+                    html += `<div class="vlan-list">`;
+                    data.new_vlans.forEach(v => {
+                        html += `<div class="vlan-item new">VLAN ${v.vlan_id} - ${v.vlan_name} (VNI: ${v.vni})</div>`;
+                    });
+                    html += `</div><button id="confirmBtn" class="btn btn-primary w-100 mt-3">Confirmer Import</button>`;
+                }
+                document.getElementById('validationContent').innerHTML = html;
+                document.getElementById('validationResults').style.display = 'block';
+                
+                const btn = document.getElementById('confirmBtn');
+                if(btn) btn.onclick = async () => {
+                    const resImp = await fetch('{% url "plugins:netbox_ipfabric_generator:import_vlans" %}', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: new URLSearchParams(formData)
+                    });
+                    const dImp = await resImp.json();
+                    if(dImp.success) {
+                        document.getElementById('importContent').innerHTML = `${dImp.created} VLANs créés.`;
+                        document.getElementById('importResults').style.display = 'block';
+                        document.getElementById('validationResults').style.display = 'none';
+                    }
+                };
+            } else { alert(data.error); }
+        } catch(e) { alert(e); }
+        finally { validateBtn.disabled = false; }
+    });
+
+    downloadBtn.addEventListener('click', function() {
+        const formData = getFormData();
+        const f = document.createElement('form');
+        f.method = 'POST'; f.action = '{% url "plugins:netbox_ipfabric_generator:generate_csv" %}';
+        Object.keys(formData).forEach(k => {
+            const i = document.createElement('input'); i.type='hidden'; i.name=k; i.value=formData[k]; f.appendChild(i);
+        });
+        document.body.appendChild(f); f.submit(); document.body.removeChild(f);
+    });
+});
+</script>
+{% endblock %}

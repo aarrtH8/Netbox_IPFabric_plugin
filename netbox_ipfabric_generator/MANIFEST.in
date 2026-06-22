@@ -1,0 +1,6 @@
+include README.md
+include INSTALLATION.md
+include VNI_CALCULATION.md
+include LICENSE
+recursive-include netbox_ipfabric_generator/templates *
+recursive-include netbox_ipfabric_generator/static *

@@ -1,0 +1,9 @@
+Metadata-Version: 2.1
+Name: netbox-ipfabric-generator
+Version: 1.0.0
+Summary: Generate IP Fabric import CSV files from Netbox
+Home-page: https://github.com/yourorg/netbox-ipfabric-generator
+Author: Your Team
+Author-email: team@example.com
+Classifier: Framework :: Django
+Classifier: Programming Language :: Python :: 3
