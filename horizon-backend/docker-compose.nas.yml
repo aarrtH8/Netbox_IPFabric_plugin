@@ -1,7 +1,9 @@
 # Déploiement NAS — conteneur unique, SQLite, photos sur dossier partagé.
 # Adapter les chemins /volume1/docker/horizon/* à ton NAS (Synology par défaut).
 #
-#   SECRET_KEY=$(openssl rand -hex 32) docker compose -f docker-compose.nas.yml up -d
+#   # Clé fournie :
+#   ACCESS_KEYS="une-cle-longue-et-secrete" docker compose -f docker-compose.nas.yml up -d
+#   # …ou laisser vide : une clé est générée dans data/access_key.txt.
 #
 # Pour l'accès externe + HTTPS, voir README §10 (Cloudflare Tunnel recommandé) :
 # décommenter le service `cloudflared` et renseigner TUNNEL_TOKEN.
@@ -13,7 +15,9 @@ services:
     environment:
       # SQLite : un seul fichier, persistant sur le volume du NAS.
       DATABASE_URL: sqlite:////data/horizon.db
-      SECRET_KEY: ${SECRET_KEY:?Definir SECRET_KEY (openssl rand -hex 32)}
+      # Clé(s) d'accès SANS mot de passe. Vide = générée dans /data/access_key.txt.
+      ACCESS_KEYS: ${ACCESS_KEYS:-}
+      AUTO_KEY_FILE: /data/access_key.txt
       # Remplacer par ton domaine HTTPS public une fois le tunnel/reverse-proxy en place.
       CORS_ORIGINS: '["https://carnet.tondomaine.fr"]'
       MEDIA_BACKEND: local

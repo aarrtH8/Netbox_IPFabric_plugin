@@ -1,0 +1,2001 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Horizon · Carnet de voyage</title>
+
+<!-- ============================================================
+     LEAFLET (carte interactive) via CDN.
+     Les tuiles ont besoin d'internet pour s'afficher, MAIS
+     toutes les DONNÉES de l'app (carte de vie, voyages, hôtels,
+     excursions, valise) sont stockées hors-ligne via localStorage.
+     ============================================================ -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+/* =========================================================
+   1. THÈME — « Carnet de voyage qualitatif »
+   Palette : bleu horizon, beige sable, texte anthracite.
+   Signature : la "ligne d'horizon" (trait bleu + point soleil).
+   ========================================================= */
+:root{
+  --sand:        #EFE7D8;   /* fond beige sable             */
+  --sand-deep:   #E5D9C3;   /* sable plus soutenu           */
+  --card:        #FAF5EC;   /* surface des cartes           */
+  --ink:         #25282E;   /* texte anthracite             */
+  --ink-soft:    #6E6A60;   /* texte secondaire             */
+  --horizon:     #2B5D82;   /* bleu horizon (profond)       */
+  --horizon-2:   #4C82AC;   /* bleu horizon clair           */
+  --line:        #DBCEB8;   /* filets / séparateurs         */
+  --warn:        #BE6B43;   /* terracotta : alertes         */
+  --done:        #4E7C63;   /* vert mer : éléments cochés    */
+  --radius:      16px;
+  --shadow:      0 6px 22px rgba(43, 93, 130, .10);
+  --shadow-soft: 0 2px 10px rgba(37, 40, 46, .06);
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+  --sans:  -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+*{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body{ margin:0; padding:0; }
+body{
+  font-family:var(--sans);
+  color:var(--ink);
+  background:var(--sand);
+  /* léger grain papier pour l'effet carnet */
+  background-image:
+    radial-gradient(circle at 20% 0%, rgba(255,255,255,.5) 0, transparent 45%),
+    radial-gradient(circle at 100% 100%, rgba(43,93,130,.05) 0, transparent 40%);
+  -webkit-font-smoothing:antialiased;
+  overscroll-behavior-y:none;
+}
+@media (prefers-reduced-motion: reduce){
+  *{ animation:none !important; transition:none !important; }
+}
+
+/* App = colonne mobile-first centrée, max 480px sur grand écran */
+#app{
+  max-width:480px;
+  margin:0 auto;
+  min-height:100vh;
+  min-height:100dvh;
+  position:relative;
+  background:var(--sand);
+  box-shadow:0 0 60px rgba(0,0,0,.06);
+  display:flex;
+  flex-direction:column;
+}
+
+/* ---- Typographie ---- */
+h1,h2,h3{ font-family:var(--serif); font-weight:600; letter-spacing:.2px; }
+.eyebrow{
+  font-size:11px; text-transform:uppercase; letter-spacing:2px;
+  color:var(--horizon); font-weight:700;
+}
+
+/* ---- Signature : la ligne d'horizon ---- */
+.horizon-rule{
+  display:flex; align-items:center; gap:0; margin:14px 0 18px;
+}
+.horizon-rule::before{ content:""; height:2px; flex:1; background:linear-gradient(90deg, transparent, var(--horizon)); }
+.horizon-rule::after { content:""; height:2px; flex:1; background:linear-gradient(90deg, var(--horizon), transparent); }
+.horizon-rule i{
+  width:9px; height:9px; border-radius:50%;
+  background:var(--horizon);
+  box-shadow:0 0 0 4px rgba(43,93,130,.12);
+  margin:0 8px;
+}
+
+/* =========================================================
+   2. EN-TÊTE
+   ========================================================= */
+header.topbar{
+  position:sticky; top:0; z-index:30;
+  background:linear-gradient(180deg, var(--sand) 70%, rgba(239,231,216,.85));
+  backdrop-filter:blur(6px);
+  padding:18px 20px 10px;
+  display:flex; align-items:flex-end; gap:12px;
+}
+.topbar .back{
+  border:none; background:var(--card); color:var(--horizon);
+  width:38px; height:38px; border-radius:11px; font-size:20px; cursor:pointer;
+  box-shadow:var(--shadow-soft); flex:0 0 auto; line-height:1;
+}
+.topbar .title{ flex:1; min-width:0; }
+.topbar .title .kicker{ font-size:12px; color:var(--ink-soft); letter-spacing:.5px; }
+.topbar .title h1{ margin:2px 0 0; font-size:24px; line-height:1.1; }
+.topbar .title h1.small{ font-size:20px; }
+.brand{ display:flex; align-items:center; gap:8px; }
+.brand .sun{
+  width:14px; height:14px; border-radius:50%;
+  background:radial-gradient(circle at 35% 35%, #fff, var(--horizon-2));
+  box-shadow:0 0 0 4px rgba(76,130,172,.18);
+}
+
+/* =========================================================
+   3. CONTENU SCROLLABLE
+   ========================================================= */
+main{ flex:1; padding:6px 20px 120px; overflow-y:auto; }
+section{ margin-bottom:26px; }
+.section-head{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:6px; }
+.section-head h2{ font-size:19px; margin:0; }
+.muted{ color:var(--ink-soft); font-size:13px; }
+
+/* ---- Carte de vie ---- */
+.lifemap-wrap{
+  background:var(--card); border-radius:var(--radius);
+  box-shadow:var(--shadow); overflow:hidden; border:1px solid var(--line);
+}
+#lifemap{ height:230px; width:100%; background:#cfe0ec; }
+.leaflet-container{ font-family:var(--sans); }
+.map-stats{
+  display:flex; gap:10px; padding:14px;
+}
+.stat{
+  flex:1; text-align:center; background:var(--sand);
+  border-radius:12px; padding:12px 8px; border:1px solid var(--line);
+}
+.stat .num{ font-family:var(--serif); font-size:26px; color:var(--horizon); line-height:1; }
+.stat .lbl{ font-size:11px; color:var(--ink-soft); text-transform:uppercase; letter-spacing:1px; margin-top:6px; }
+.progress{
+  height:8px; border-radius:8px; background:var(--sand-deep);
+  margin:2px 14px 14px; overflow:hidden; border:1px solid var(--line);
+}
+.progress > i{ display:block; height:100%; background:linear-gradient(90deg,var(--horizon),var(--horizon-2)); transition:width .6s ease; }
+
+/* Tampons de passeport = lieux visités (signature) */
+.stamps{ display:flex; flex-wrap:wrap; gap:8px; padding:0 14px 14px; }
+.stamp{
+  font-size:12px; padding:7px 11px; border-radius:999px;
+  border:1.5px dashed var(--horizon-2); color:var(--horizon);
+  background:rgba(76,130,172,.07); display:inline-flex; align-items:center; gap:6px;
+  transform:rotate(-1.2deg);
+}
+.stamp:nth-child(even){ transform:rotate(1.4deg); }
+.stamp b{ font-weight:600; }
+.stamp button{ border:none; background:none; color:var(--warn); cursor:pointer; font-size:14px; line-height:1; padding:0; }
+
+/* ---- Cartes de voyage ---- */
+.trip-card{
+  background:var(--card); border-radius:var(--radius); overflow:hidden;
+  box-shadow:var(--shadow); border:1px solid var(--line); margin-bottom:16px; cursor:pointer;
+  transition:transform .15s ease, box-shadow .15s ease;
+}
+.trip-card:active{ transform:scale(.985); }
+.trip-card .cover{
+  height:128px; position:relative; background-size:cover; background-position:center;
+}
+.trip-card .cover .scrim{
+  position:absolute; inset:0;
+  background:linear-gradient(180deg, rgba(37,40,46,0) 30%, rgba(37,40,46,.72));
+}
+.trip-card .cover .meta{
+  position:absolute; left:14px; right:14px; bottom:11px; color:#fff;
+}
+.trip-card .cover .meta h3{ margin:0; font-size:20px; }
+.trip-card .cover .meta .when{ font-size:12px; opacity:.9; letter-spacing:.3px; }
+.trip-card .foot{
+  padding:11px 14px; display:flex; align-items:center; justify-content:space-between;
+  font-size:12px; color:var(--ink-soft);
+}
+.trip-card .dest{ display:inline-flex; align-items:center; gap:5px; font-weight:600; color:var(--horizon); }
+
+/* ---- État vide ---- */
+.empty{
+  text-align:center; color:var(--ink-soft); padding:30px 18px;
+  border:1.5px dashed var(--line); border-radius:var(--radius); background:rgba(250,245,236,.5);
+}
+.empty .big{ font-size:34px; margin-bottom:6px; }
+
+/* =========================================================
+   4. BOUTONS & FORMULAIRES
+   ========================================================= */
+.btn{
+  font-family:var(--sans); font-size:15px; font-weight:600; cursor:pointer;
+  border:none; border-radius:12px; padding:13px 16px; width:100%;
+  background:var(--horizon); color:#fff; box-shadow:var(--shadow-soft);
+  transition:filter .15s ease, transform .1s ease;
+}
+.btn:active{ transform:translateY(1px); }
+.btn:hover{ filter:brightness(1.05); }
+.btn.ghost{ background:var(--card); color:var(--horizon); border:1px solid var(--line); box-shadow:none; }
+.btn.warn{ background:var(--warn); }
+.btn.sm{ width:auto; padding:9px 14px; font-size:13px; }
+
+label.field{ display:block; margin-bottom:12px; }
+label.field > span{ display:block; font-size:12px; color:var(--ink-soft); margin-bottom:5px; font-weight:600; letter-spacing:.3px; }
+input,select,textarea{
+  width:100%; font-family:var(--sans); font-size:15px; color:var(--ink);
+  background:var(--card); border:1px solid var(--line); border-radius:11px;
+  padding:12px; outline:none; transition:border-color .15s, box-shadow .15s;
+}
+input:focus,select:focus,textarea:focus{ border-color:var(--horizon-2); box-shadow:0 0 0 3px rgba(76,130,172,.15); }
+textarea{ resize:vertical; min-height:74px; }
+.row2{ display:flex; gap:10px; }
+.row2 > *{ flex:1; }
+.coords-hint{
+  font-size:12px; color:var(--ink-soft); background:var(--card); border:1px solid var(--line);
+  border-radius:10px; padding:9px 11px; margin-bottom:12px;
+}
+input[type=range]{ accent-color:var(--horizon); padding:0; }
+
+/* Bouton flottant "+" (création de voyage) */
+.fab{
+  position:fixed; bottom:26px; left:50%; transform:translateX(calc(-50% + 0px));
+  z-index:40; max-width:480px; width:auto;
+}
+.fab button{
+  pointer-events:auto; border:none; cursor:pointer;
+  background:var(--horizon); color:#fff; border-radius:999px;
+  padding:14px 22px; font-size:15px; font-weight:700;
+  box-shadow:0 10px 26px rgba(43,93,130,.4); display:flex; align-items:center; gap:8px;
+}
+.fab button .plus{ font-size:20px; line-height:1; }
+
+/* =========================================================
+   5. ÉCRAN VOYAGE — onglets bas (bottom bar)
+   ========================================================= */
+.bottombar{
+  position:sticky; bottom:0; z-index:35;
+  background:var(--card); border-top:1px solid var(--line);
+  display:flex; padding:8px 6px calc(8px + env(safe-area-inset-bottom));
+  box-shadow:0 -4px 18px rgba(37,40,46,.06);
+}
+.bottombar button{
+  flex:1; border:none; background:none; cursor:pointer; color:var(--ink-soft);
+  display:flex; flex-direction:column; align-items:center; gap:3px;
+  font-size:11px; font-weight:600; padding:6px 0; border-radius:10px;
+  transition:color .15s;
+}
+.bottombar button .ic{ font-size:20px; }
+.bottombar button.active{ color:var(--horizon); }
+.bottombar button.active .ic{ transform:translateY(-1px); }
+
+/* ---- Hôtels : timeline + accordéon ---- */
+.timeline{ position:relative; margin-left:6px; padding-left:20px; }
+.timeline::before{ /* la colonne = ligne d'horizon verticale */
+  content:""; position:absolute; left:5px; top:6px; bottom:6px; width:2px;
+  background:linear-gradient(180deg, var(--horizon), var(--horizon-2));
+}
+.tl-item{ position:relative; margin-bottom:14px; }
+.tl-item::before{
+  content:""; position:absolute; left:-19px; top:18px; width:10px; height:10px;
+  border-radius:50%; background:var(--horizon); box-shadow:0 0 0 4px var(--sand);
+}
+.acc{
+  background:var(--card); border:1px solid var(--line); border-radius:14px;
+  box-shadow:var(--shadow-soft); overflow:hidden;
+}
+.acc-head{
+  padding:14px; cursor:pointer; display:flex; align-items:center; gap:10px;
+}
+.acc-head .grow{ flex:1; min-width:0; }
+.acc-head h3{ margin:0; font-size:16px; }
+.acc-head .sub{ font-size:12px; color:var(--ink-soft); margin-top:3px; }
+.nights{
+  flex:0 0 auto; background:var(--sand); color:var(--horizon);
+  border-radius:999px; font-size:12px; font-weight:700; padding:6px 10px; border:1px solid var(--line);
+}
+.acc-head .chev{ transition:transform .2s; color:var(--ink-soft); }
+.acc.open .acc-head .chev{ transform:rotate(180deg); }
+.acc-body{ display:none; padding:0 14px 14px; }
+.acc.open .acc-body{ display:block; animation:slideDown .2s ease; }
+@keyframes slideDown{ from{ opacity:0; transform:translateY(-4px);} to{ opacity:1; transform:none;} }
+.kv{ display:flex; gap:8px; padding:7px 0; border-top:1px dashed var(--line); font-size:14px; }
+.kv .k{ color:var(--ink-soft); flex:0 0 116px; }
+.kv .v{ flex:1; }
+.kv .v a{ color:var(--horizon); text-decoration:none; }
+.card-actions{ display:flex; gap:8px; margin-top:10px; }
+
+/* ---- Excursions : sous-onglets ---- */
+.subtabs{ display:flex; gap:6px; background:var(--sand-deep); padding:5px; border-radius:12px; margin-bottom:14px; }
+.subtabs button{
+  flex:1; border:none; background:none; cursor:pointer; padding:9px; border-radius:9px;
+  font-weight:600; font-size:13px; color:var(--ink-soft);
+}
+.subtabs button.active{ background:var(--card); color:var(--horizon); box-shadow:var(--shadow-soft); }
+.budget-banner{
+  background:linear-gradient(120deg, var(--horizon), var(--horizon-2)); color:#fff;
+  border-radius:14px; padding:14px 16px; margin-bottom:14px;
+  display:flex; align-items:center; justify-content:space-between;
+}
+.budget-banner .amount{ font-family:var(--serif); font-size:26px; }
+.budget-banner .lbl{ font-size:11px; text-transform:uppercase; letter-spacing:1.5px; opacity:.9; }
+.exc-card{
+  background:var(--card); border:1px solid var(--line); border-radius:14px;
+  padding:13px 14px; margin-bottom:11px; box-shadow:var(--shadow-soft);
+}
+.exc-card .top{ display:flex; align-items:flex-start; gap:10px; }
+.exc-card h3{ margin:0; font-size:16px; flex:1; }
+.exc-card .price{ font-weight:700; color:var(--horizon); white-space:nowrap; }
+.exc-card .meta-line{ font-size:12px; color:var(--ink-soft); margin-top:5px; display:flex; flex-wrap:wrap; gap:5px 12px; }
+.exc-card .meta-line span{ display:inline-flex; align-items:center; gap:4px; }
+.exc-card .tips{ margin-top:9px; font-size:13px; background:var(--sand); border-radius:10px; padding:9px 11px; border:1px solid var(--line); white-space:pre-wrap; }
+.wish .exc-card{ border-left:3px solid var(--horizon-2); }
+
+/* ---- Valise ---- */
+.weather-card{
+  display:flex; align-items:center; gap:14px; background:var(--card);
+  border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:16px; box-shadow:var(--shadow-soft);
+}
+.weather-card .emoji{ font-size:38px; }
+.weather-card .info .t{ font-family:var(--serif); font-size:22px; color:var(--horizon); }
+.weather-card .info .d{ font-size:13px; color:var(--ink-soft); }
+.cat-block{ margin-bottom:18px; }
+.cat-head{ display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+.cat-head h3{ margin:0; font-size:16px; }
+.cat-head .count{ font-size:12px; color:var(--ink-soft); }
+.pack-list{ background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; box-shadow:var(--shadow-soft); }
+.pack-item{ display:flex; align-items:center; gap:11px; padding:12px 14px; border-top:1px solid var(--line); }
+.pack-item:first-child{ border-top:none; }
+.pack-item .box{
+  width:22px; height:22px; border-radius:7px; border:2px solid var(--horizon-2);
+  flex:0 0 auto; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  color:#fff; font-size:14px; transition:background .15s, border-color .15s;
+}
+.pack-item.done .box{ background:var(--done); border-color:var(--done); }
+.pack-item .txt{ flex:1; font-size:15px; cursor:pointer; }
+.pack-item.done .txt{ text-decoration:line-through; opacity:.45; }
+.pack-item .del{ border:none; background:none; color:var(--warn); cursor:pointer; font-size:16px; opacity:.6; }
+.add-inline{ display:flex; gap:8px; margin-top:8px; }
+.add-inline input{ flex:1; }
+.add-inline button{ flex:0 0 auto; padding:0 16px; }
+.dog-toggle{
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:16px; box-shadow:var(--shadow-soft);
+}
+
+/* ---- Cases à cocher (toggle chien dans les formulaires, excursions du carnet) ---- */
+.check-row{
+  display:flex; align-items:flex-start; gap:10px; font-size:14px; cursor:pointer;
+  padding:2px 0; line-height:1.35;
+}
+.check-row input{ width:18px; height:18px; flex:0 0 auto; margin-top:1px; accent-color:var(--horizon); }
+.check-list{
+  background:var(--card); border:1px solid var(--line); border-radius:11px;
+  padding:10px 12px; display:flex; flex-direction:column; gap:8px; max-height:200px; overflow-y:auto;
+}
+
+/* ---- Carnet de bord ---- */
+.log-card{
+  background:var(--card); border:1px solid var(--line); border-radius:14px;
+  padding:14px; margin-bottom:13px; box-shadow:var(--shadow-soft);
+  border-left:3px solid var(--horizon);
+}
+.log-card .log-date{ font-size:12px; color:var(--horizon); font-weight:700; letter-spacing:.4px; text-transform:capitalize; display:flex; align-items:center; gap:6px; }
+.log-card.empty-day{ cursor:pointer; border-left-color:var(--line); opacity:.92; }
+.log-card.empty-day:active{ transform:scale(.99); }
+.add-day{ margin-top:8px; color:var(--horizon); font-weight:600; font-size:14px; }
+.thumb.ro.more{ display:flex; align-items:center; justify-content:center; background:var(--sand-deep); color:var(--ink-soft); font-weight:700; font-size:14px; }
+.btn-save{ width:auto !important; padding:0 15px; background:var(--horizon); color:#fff; font-size:14px; font-weight:700; }
+.log-editor .field span{ font-weight:600; }
+.log-card h3{ margin:5px 0 0; font-size:17px; }
+.log-card .chips{ display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
+.mini-chip{
+  font-size:11px; padding:4px 9px; border-radius:999px; background:var(--sand);
+  border:1px solid var(--line); color:var(--horizon); font-weight:600;
+}
+.log-card .log-text{ margin:10px 0 0; font-size:14px; white-space:pre-wrap; color:var(--ink); }
+
+/* ---- Vignettes photos ---- */
+.thumbs{ display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.thumb{
+  width:78px; height:78px; border-radius:10px; background-size:cover; background-position:center;
+  position:relative; border:1px solid var(--line); flex:0 0 auto;
+}
+.thumb.ro{ width:84px; height:84px; }
+.thumb button{
+  position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%;
+  border:none; background:var(--warn); color:#fff; cursor:pointer; font-size:12px; line-height:1;
+  box-shadow:0 2px 6px rgba(0,0,0,.25);
+}
+
+/* ---- Vue agenda ---- */
+.agenda{ margin-top:4px; }
+.ag-day{
+  background:var(--card); border:1px solid var(--line); border-radius:14px;
+  padding:12px 14px; margin-bottom:11px; box-shadow:var(--shadow-soft);
+}
+.ag-date{ display:flex; align-items:center; gap:8px; font-weight:600; font-size:14px; color:var(--ink); margin-bottom:8px; text-transform:capitalize; }
+.ag-num{ background:var(--horizon); color:#fff; font-size:12px; font-weight:700; border-radius:8px; padding:3px 8px; }
+.ag-row{ display:flex; gap:10px; align-items:flex-start; padding:6px 0; border-top:1px dashed var(--line); font-size:14px; }
+.ag-row:first-of-type{ border-top:none; }
+.ag-ic{ flex:0 0 auto; font-size:16px; line-height:1.3; }
+.ag-sub{ font-size:12px; color:var(--ink-soft); margin-top:2px; }
+.ag-price{ color:var(--horizon); font-weight:700; font-size:13px; }
+.ag-row.hotel{ background:rgba(76,130,172,.07); border-radius:9px; padding:8px 10px; border-top:none; margin-top:4px; }
+.ag-row.move .ag-ic{ opacity:.85; }
+
+/* =========================================================
+   6. MODALE (formulaires d'ajout)
+   ========================================================= */
+.overlay{
+  position:fixed; inset:0; z-index:60; background:rgba(37,40,46,.45);
+  display:flex; align-items:flex-end; justify-content:center;
+  opacity:0; pointer-events:none; transition:opacity .2s;
+}
+.overlay.show{ opacity:1; pointer-events:auto; }
+.sheet{
+  width:100%; max-width:480px; background:var(--sand); border-radius:22px 22px 0 0;
+  padding:8px 20px calc(24px + env(safe-area-inset-bottom)); max-height:92vh; overflow-y:auto;
+  transform:translateY(20px); transition:transform .2s;
+}
+.overlay.show .sheet{ transform:none; }
+.sheet .grip{ width:40px; height:4px; border-radius:4px; background:var(--line); margin:8px auto 12px; }
+.sheet h2{ margin:0 0 4px; font-size:21px; }
+.sheet .sub{ color:var(--ink-soft); font-size:13px; margin-bottom:14px; }
+
+/* Bandeau d'alerte (ex: déjà visité) */
+.notice{
+  display:none; align-items:center; gap:10px; background:rgba(190,107,67,.12);
+  border:1px solid rgba(190,107,67,.4); color:var(--warn);
+  border-radius:12px; padding:11px 13px; font-size:13px; font-weight:600; margin-bottom:12px;
+}
+.notice.show{ display:flex; animation:slideDown .2s ease; }
+
+/* Toast */
+#toast{
+  position:fixed; bottom:96px; left:50%; transform:translateX(-50%) translateY(20px);
+  z-index:80; background:var(--ink); color:#fff; padding:12px 18px; border-radius:999px;
+  font-size:13px; font-weight:600; opacity:0; transition:opacity .25s, transform .25s; pointer-events:none; max-width:88%; text-align:center;
+}
+#toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+
+/* Petits utilitaires */
+.spacer{ height:8px; }
+.center{ text-align:center; }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- En-tête (réécrit selon l'écran) -->
+  <header class="topbar" id="topbar"></header>
+
+  <!-- Contenu principal (réécrit selon l'écran) -->
+  <main id="view"></main>
+
+  <!-- Barre d'onglets basse (affichée uniquement dans un voyage) -->
+  <nav class="bottombar" id="bottombar" style="display:none;"></nav>
+</div>
+
+<!-- Bouton flottant "+" (affiché uniquement sur le dashboard) -->
+<div class="fab" id="fab" style="display:none;">
+  <button onclick="openTripForm()"><span class="plus">＋</span> Créer un voyage</button>
+</div>
+
+<!-- Modale générique -->
+<div class="overlay" id="overlay" onclick="if(event.target===this) closeSheet()">
+  <div class="sheet" id="sheet"></div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+/* =========================================================================
+   HORIZON — Carnet de voyage 100 % hors-ligne
+   Toutes les données vivent dans localStorage (clé "horizon_carnet_v1").
+   Architecture : un petit état global + des fonctions de rendu par écran.
+   ========================================================================= */
+
+/* ------------------------------------------------------------------
+   0. PERSISTANCE (localStorage)
+   ------------------------------------------------------------------ */
+const STORE_KEY = 'horizon_carnet_v1';
+
+/** État applicatif par défaut */
+const defaultState = { visited: [], trips: [] };
+
+/** Charge l'état depuis localStorage (ou défaut) */
+function load(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(!raw) return JSON.parse(JSON.stringify(defaultState));
+    const parsed = JSON.parse(raw);
+    const trips = (parsed.trips || []).map(t=>{
+      /* Migration : les anciens voyages n'ont qu'une destination unique.
+         On la convertit en première étape pour la compatibilité. */
+      if(!Array.isArray(t.steps)){
+        t.steps = t.destination ? [{ id:uid(), label:t.destination }] : [];
+      }
+      /* Module chien : on conserve l'ancien réglage packing.dog s'il existait */
+      if(typeof t.withDog !== 'boolean'){ t.withDog = !!(t.packing && t.packing.dog); }
+      /* Carnet de bord */
+      if(!Array.isArray(t.logbook)){ t.logbook = []; }
+      /* Renommage du module « Moi (femme) » -> « Moi » */
+      if(t.packing && Array.isArray(t.packing.items)){
+        t.packing.items.forEach(i=>{ if(i.category==='Moi (femme)') i.category='Moi'; });
+      }
+      return t;
+    });
+    return { visited: parsed.visited || [], trips };
+  }catch(e){
+    console.warn('localStorage illisible, réinitialisation', e);
+    return JSON.parse(JSON.stringify(defaultState));
+  }
+}
+
+/** Sauvegarde l'état complet (local) PUIS pousse vers le serveur si configuré. */
+function save(){
+  try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+  catch(e){ toast('⚠️ Sauvegarde impossible (stockage plein ?)'); }
+  schedulePush();            /* synchro cloud (no-op si non connecté) */
+}
+
+/* ==================================================================
+   0.bis  SYNCHRONISATION SERVEUR (offline-first, sans mot de passe)
+   L'app reste 100 % utilisable hors-ligne : rien ne se passe tant
+   qu'aucun serveur n'est configuré et qu'aucune clé d'accès n'est saisie.
+   Stratégie « document » (phase 1) : on pousse/tire tout l'état avec un
+   numéro de révision (concurrence optimiste). Auth = clé d'accès partagée :
+   même clé sur 2 appareils -> même carnet synchronisé.
+   ================================================================== */
+const SYNC = {
+  base: (localStorage.getItem('horizon_api') || '').replace(/\/+$/,''),  /* URL API du NAS */
+  key:  localStorage.getItem('horizon_key') || '',                       /* clé d'accès    */
+  rev:  Number(localStorage.getItem('horizon_revision') || 0),
+};
+function syncEnabled(){ return !!(SYNC.base && SYNC.key); }
+function setSyncRev(r){ SYNC.rev = r; localStorage.setItem('horizon_revision', String(r)); }
+
+/** Appel API : ajoute la clé d'accès en Bearer. */
+async function apiFetch(path, { method='GET', body, auth=true } = {}){
+  const headers = { 'Content-Type':'application/json' };
+  if(auth && SYNC.key) headers.Authorization = 'Bearer ' + SYNC.key;
+  return fetch(SYNC.base + path, { method, headers, body: body?JSON.stringify(body):undefined });
+}
+
+/** Écrit l'état reçu du serveur sans redéclencher de push. */
+function adoptRemoteState(remote, rev){
+  state = remote;
+  setSyncRev(rev);
+  try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(e){}
+  render();
+}
+
+/** Pull : le serveur prime s'il est plus récent que la copie locale. */
+async function syncPull(){
+  if(!syncEnabled()) return;
+  try{
+    const res = await apiFetch('/state');
+    if(!res.ok) return;
+    const { revision, state:remote } = await res.json();
+    const remoteHasData = remote && ((remote.trips&&remote.trips.length) || (remote.visited&&remote.visited.length));
+    if(revision > SYNC.rev && remoteHasData){ adoptRemoteState(remote, revision); toast('☁️ Carnet synchronisé'); }
+    else setSyncRev(revision);
+  }catch(e){ /* hors-ligne : on garde l'état local */ }
+}
+
+/** Push (debounce) : envoie tout l'état. 409 = conflit -> le serveur gagne. */
+let syncTimer = null;
+function schedulePush(){
+  if(!syncEnabled()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncPush, 1200);
+}
+async function syncPush(){
+  if(!syncEnabled()) return;
+  updateSyncBadge('…');
+  try{
+    const res = await apiFetch('/state', { method:'PUT', body:{ base_revision:SYNC.rev, state } });
+    if(res.ok){ setSyncRev((await res.json()).revision); updateSyncBadge('✓'); }
+    else if(res.status===409){
+      const { detail } = await res.json();
+      if(detail && detail.state){ adoptRemoteState(detail.state, detail.revision); toast('☁️ Fusionné avec une autre session'); }
+      updateSyncBadge('✓');
+    } else if(res.status===401){ updateSyncBadge('🔑'); }
+    else updateSyncBadge('!');
+  }catch(e){ updateSyncBadge('⌛'); }   /* hors-ligne : réessai au prochain save */
+}
+
+/** Upload d'une photo (dataURL -> stockage du NAS). Renvoie l'URL publique. */
+async function uploadPhoto(dataUrl){
+  const blob = await (await fetch(dataUrl)).blob();
+  const res  = await apiFetch('/media/presign', { method:'POST', body:{ content_type: blob.type||'image/jpeg', ext:'jpg' } });
+  if(!res.ok) throw new Error('presign');
+  const pre  = await res.json();
+  const up = await fetch(pre.upload_url, {
+    method: pre.method||'PUT',
+    headers: { 'Authorization':'Bearer '+SYNC.key, 'Content-Type': blob.type||'image/jpeg' },
+    body: blob
+  });
+  if(!up.ok) throw new Error('upload');
+  return pre.public_url;
+}
+
+/* ---- UI : compte & synchronisation ---- */
+function updateSyncBadge(s){ const b = el('sync-badge'); if(b) b.textContent = s; }
+function openAccountSheet(){
+  const on = syncEnabled();
+  openSheet(`
+    <h2>Synchronisation</h2>
+    <div class="sub">Sauvegardez vos carnets sur votre NAS et retrouvez-les sur tous vos appareils. Aucun mot de passe : une simple clé d'accès. L'app reste utilisable hors-ligne.</div>
+    <label class="field"><span>Adresse du serveur (votre NAS)</span>
+      <input id="sy-base" value="${esc(SYNC.base)}" placeholder="https://carnet.mondomaine.fr/api/v1" autocomplete="off" /></label>
+    <label class="field"><span>Clé d'accès</span>
+      <input id="sy-key" value="${esc(SYNC.key)}" placeholder="collez la clé générée par le NAS" autocomplete="off" /></label>
+    <div class="coords-hint">${on?'✅ Connecté · la synchro est active.':'La même clé sur plusieurs appareils = le même carnet partagé.'}</div>
+    <button class="btn" onclick="syncConnect()">${on?'Mettre à jour & synchroniser':'Connecter & synchroniser'}</button>
+    <div class="spacer"></div>
+    ${on?`<button class="btn warn" onclick="syncDisconnect()">Déconnecter cet appareil</button><div class="spacer"></div>`:''}
+    <button class="btn ghost" onclick="closeSheet()">Fermer</button>
+  `);
+}
+async function syncConnect(){
+  const base = ($('#sy-base')?.value||'').trim().replace(/\/+$/,'');
+  const key  = ($('#sy-key')?.value||'').trim();
+  if(!base || !key){ toast('Adresse du serveur et clé requises.'); return; }
+  SYNC.base = base; SYNC.key = key;
+  try{
+    const res = await apiFetch('/auth/me');     /* valide la clé */
+    if(!res.ok){ toast(res.status===401?'⚠️ Clé d\'accès invalide':'⚠️ Serveur injoignable'); return; }
+    localStorage.setItem('horizon_api', base);
+    localStorage.setItem('horizon_key', key);
+    closeSheet(); toast('✓ Appareil connecté');
+    await syncPull();
+    if(state.trips.length || state.visited.length) syncPush();   /* 1er envoi des données locales */
+    render();
+  }catch(e){ toast('⚠️ Serveur injoignable'); }
+}
+function syncDisconnect(){
+  SYNC.key=''; localStorage.removeItem('horizon_key');
+  closeSheet(); render();
+  toast('Déconnecté (vos données restent sur l\'appareil).');
+}
+
+/* Identifiant unique court (défini avant load() qui l'utilise) */
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+
+let state = load();
+
+/* ------------------------------------------------------------------
+   1. DONNÉES DE RÉFÉRENCE
+   ------------------------------------------------------------------ */
+
+/* Total de pays utilisé pour le "% de découverte du monde" */
+const TOTAL_PAYS = 195;
+
+/* Coordonnées de pays (centroïdes approx.) — permet d'ajouter un lieu
+   à la carte de vie 100 % hors-ligne, sans géocodage internet.
+   Liste volontairement large pour rendre le % pertinent. */
+const PAYS = {
+  "France":[46.6,2.4],"Italie":[42.8,12.6],"Espagne":[40.3,-3.7],"Portugal":[39.5,-8.0],
+  "Allemagne":[51.1,10.4],"Suisse":[46.8,8.2],"Autriche":[47.6,14.1],"Belgique":[50.6,4.6],
+  "Pays-Bas":[52.2,5.3],"Royaume-Uni":[54.0,-2.5],"Irlande":[53.2,-8.0],"Norvège":[60.5,8.5],
+  "Suède":[62.0,15.0],"Finlande":[64.0,26.0],"Danemark":[56.0,9.5],"Islande":[64.9,-19.0],
+  "Pologne":[52.1,19.4],"Tchéquie":[49.8,15.5],"Hongrie":[47.2,19.5],"Roumanie":[45.9,24.9],
+  "Grèce":[39.0,22.0],"Croatie":[45.1,15.2],"Slovénie":[46.1,14.8],"Serbie":[44.0,21.0],
+  "Bulgarie":[42.7,25.5],"Turquie":[39.0,35.2],"Russie":[61.5,105.0],"Ukraine":[48.4,31.2],
+  "Maroc":[31.8,-7.1],"Tunisie":[34.0,9.5],"Algérie":[28.0,2.6],"Égypte":[26.8,30.8],
+  "Afrique du Sud":[-30.6,22.9],"Kenya":[0.0,37.9],"Tanzanie":[-6.4,34.9],"Sénégal":[14.5,-14.5],
+  "Nigeria":[9.1,8.7],"Maurice":[-20.3,57.6],"Madagascar":[-18.8,46.9],
+  "États-Unis":[39.8,-98.6],"Canada":[56.1,-106.3],"Mexique":[23.6,-102.5],"Cuba":[21.5,-79.5],
+  "Brésil":[-14.2,-51.9],"Argentine":[-38.4,-63.6],"Chili":[-35.7,-71.5],"Pérou":[-9.2,-75.0],
+  "Colombie":[4.6,-74.3],"Bolivie":[-16.3,-63.6],"Costa Rica":[9.7,-83.8],
+  "Chine":[35.9,104.2],"Japon":[36.2,138.3],"Corée du Sud":[36.5,127.9],"Inde":[20.6,79.0],
+  "Thaïlande":[15.9,100.9],"Vietnam":[14.1,108.3],"Indonésie":[-0.8,113.9],"Cambodge":[12.6,104.9],
+  "Malaisie":[4.2,101.9],"Singapour":[1.35,103.8],"Philippines":[12.9,121.8],"Sri Lanka":[7.9,80.8],
+  "Népal":[28.4,84.1],"Émirats arabes unis":[23.4,53.8],"Jordanie":[30.6,36.2],"Israël":[31.0,34.9],
+  "Australie":[-25.3,133.8],"Nouvelle-Zélande":[-41.0,174.9],"Fidji":[-17.7,178.0],
+};
+/* Liste triée pour le <datalist> */
+const PAYS_NOMS = Object.keys(PAYS).sort((a,b)=>a.localeCompare(b,'fr'));
+
+/* Couvertures par défaut (dégradés "horizon" — fonctionnent hors-ligne,
+   pas besoin d'image distante). On en choisit une selon le nom du voyage. */
+const COVERS = [
+  "linear-gradient(135deg,#2B5D82,#4C82AC 70%,#9BB8D0)",
+  "linear-gradient(135deg,#3E5C6B,#C9A66B)",
+  "linear-gradient(135deg,#1F3F5C,#5E89A8)",
+  "linear-gradient(135deg,#4C82AC,#E5D9C3)",
+  "linear-gradient(135deg,#2B5D82,#6E9A7A)",
+];
+
+/* Indispensables pré-remplis pour "Ma Valise" (génération auto).
+   Catégories partagées + deux modules personnels (Lui / Moi). */
+const CAT_DOG = "Chien";
+const VALISE_BASE = {
+  "Administratif / Santé":["Passeport / CNI","Carte d'identité","Carte bancaire","Permis de conduire","Assurance voyage","Trousse de pharmacie"],
+  "Lui":["Caleçons","Chaussettes","T-shirts","Pantalon / short","Pull / veste","Pyjama","Chaussures de marche","Rasoir"],
+  "Moi":["Culottes","Soutiens-gorge","Hauts / t-shirts","Robe","Pantalon / short","Pull / veste","Pyjama","Chaussures","Trousse à maquillage","Soins visage","Protections hygiéniques"],
+  "Électronique":["Chargeur téléphone","Batterie externe","Adaptateur de prise","Écouteurs","Appareil photo"],
+  "Toilette":["Brosse à dents","Dentifrice","Déodorant","Gel douche","Shampoing","Crème solaire","Brosse à cheveux"],
+};
+const VALISE_CHIEN = ["Croquettes","Carnet de santé","Laisse","Sacs à déjection","Gamelle pliable","Jouets","Couverture"];
+const CAT_ICONS = {
+  "Administratif / Santé":"🪪","Lui":"👨","Moi":"👩","Moi (femme)":"👩","Vêtements":"👕",
+  "Électronique":"🔌","Toilette":"🧴","Chien":"🐶","Module Chien 🐶":"🐶"
+};
+
+/* ------------------------------------------------------------------
+   2. ÉTAT DE NAVIGATION (routeur minimaliste)
+   ------------------------------------------------------------------ */
+let route = { screen:'dashboard', tripId:null, tab:'hotels', excSub:'planning' };
+let lifemap = null, markersLayer = null, previewLayer = null;   /* instances Leaflet réutilisées */
+let pendingPlace = { lat:null, lng:null };   /* position en cours de sélection */
+
+/* Helpers DOM */
+const $  = (s,root=document)=>root.querySelector(s);
+const el = id => document.getElementById(id);
+const esc = s => (s??'').toString().replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ------------------------------------------------------------------
+   3. UTILITAIRES DATES / FORMATS
+   ------------------------------------------------------------------ */
+const MOIS = ["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+function fmtDate(iso){
+  if(!iso) return "—";
+  const d = new Date(iso+'T00:00:00');
+  if(isNaN(d)) return "—";
+  return d.getDate()+" "+MOIS[d.getMonth()]+" "+d.getFullYear();
+}
+function fmtRange(a,b){
+  if(!a && !b) return "Dates à définir";
+  const da=new Date(a+'T00:00:00'), db=new Date(b+'T00:00:00');
+  if(a && b && da.getFullYear()===db.getFullYear()){
+    return `${da.getDate()} ${MOIS[da.getMonth()]} → ${db.getDate()} ${MOIS[db.getMonth()]} ${db.getFullYear()}`;
+  }
+  return `${fmtDate(a)} → ${fmtDate(b)}`;
+}
+/** Nombre de nuits entre deux dates ISO */
+function nights(a,b){
+  if(!a||!b) return 0;
+  const ms = new Date(b+'T00:00:00') - new Date(a+'T00:00:00');
+  return Math.max(0, Math.round(ms/86400000));
+}
+const euros = n => (Number(n)||0).toLocaleString('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:0});
+
+/** Libellé court des destinations d'un voyage (étapes jointes). */
+function tripDestLabel(t){
+  const steps = t.steps||[];
+  if(!steps.length) return t.destination || '—';
+  if(steps.length<=3) return steps.map(s=>s.label).join(' · ');
+  return steps.slice(0,2).map(s=>s.label).join(' · ') + ` +${steps.length-2}`;
+}
+
+/* ------------------------------------------------------------------
+   4. TOAST & MODALE
+   ------------------------------------------------------------------ */
+let toastTimer;
+function toast(msg){
+  const t = el('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.classList.remove('show'), 2600);
+}
+function openSheet(html){
+  el('sheet').innerHTML = `<div class="grip"></div>` + html;
+  el('overlay').classList.add('show');
+}
+function closeSheet(){ el('overlay').classList.remove('show'); if(previewLayer) previewLayer.clearLayers(); }
+
+/* ==================================================================
+   5. RENDU PRINCIPAL — aiguille vers le bon écran
+   ================================================================== */
+function render(){
+  if(route.screen==='dashboard') renderDashboard();
+  else if(route.screen==='trip')  renderTrip();
+  else if(route.screen==='logedit') renderLogEditor();
+  window.scrollTo(0,0);
+}
+
+/* ------------------------------------------------------------------
+   5.A  DASHBOARD GLOBAL
+   ------------------------------------------------------------------ */
+function renderDashboard(){
+  el('bottombar').style.display = 'none';
+  el('fab').style.display = 'block';
+
+  /* En-tête */
+  el('topbar').innerHTML = `
+    <div class="title">
+      <div class="brand"><span class="sun"></span><span class="kicker">${syncEnabled()?'Carnet synchronisé':'Carnet de voyage hors-ligne'}</span></div>
+      <h1>Horizon</h1>
+    </div>
+    <button class="back" onclick="openAccountSheet()" aria-label="Synchronisation" title="Synchronisation / compte"
+      style="position:relative">☁️<span id="sync-badge" style="position:absolute;bottom:-2px;right:-2px;font-size:11px">${syncEnabled()?'✓':''}</span></button>`;
+
+  /* Stats carte de vie */
+  const paysVisites = new Set(state.visited.map(v=>v.country)).size;
+  const pct = Math.min(100, (paysVisites / TOTAL_PAYS * 100)).toFixed(1);
+
+  const stampsHTML = state.visited.length
+    ? state.visited.map(v=>`<span class="stamp"><b>${esc(v.city||v.country)}</b>${v.city?` · ${esc(v.country)}`:''}
+        <button title="Retirer" onclick="removeVisited('${v.id}')">✕</button></span>`).join('')
+    : `<span class="muted" style="padding:0 0 10px">Aucun lieu pour l'instant — ajoutez vos souvenirs ci-dessous.</span>`;
+
+  /* Voyages */
+  const tripsHTML = state.trips.length
+    ? state.trips.map(tripCardHTML).join('')
+    : `<div class="empty"><div class="big">🧭</div>Pas encore de voyage.<br>Appuyez sur « Créer un voyage » pour commencer.</div>`;
+
+  el('view').innerHTML = `
+    <section>
+      <div class="section-head">
+        <h2>Ma carte de vie</h2>
+        <button class="btn ghost sm" onclick="openVisitedForm()">＋ Lieu</button>
+      </div>
+      <div class="lifemap-wrap">
+        <div id="lifemap"></div>
+        <div class="map-stats">
+          <div class="stat"><div class="num">${state.visited.length}</div><div class="lbl">Destinations</div></div>
+          <div class="stat"><div class="num">${paysVisites}</div><div class="lbl">Pays</div></div>
+          <div class="stat"><div class="num">${pct}<span style="font-size:15px">%</span></div><div class="lbl">du monde</div></div>
+        </div>
+        <div class="progress"><i style="width:${pct}%"></i></div>
+        <div class="stamps">${stampsHTML}</div>
+      </div>
+      <p class="muted center" style="margin-top:10px">Astuce : touchez la carte pour épingler un lieu précis.</p>
+    </section>
+
+    <div class="horizon-rule"><i></i></div>
+
+    <section>
+      <div class="section-head"><h2>Mes voyages</h2><span class="muted">${state.trips.length} carnet${state.trips.length>1?'s':''}</span></div>
+      ${tripsHTML}
+      <div class="spacer"></div>
+    </section>
+  `;
+
+  /* (Re)construit la carte Leaflet après insertion du DOM */
+  setTimeout(initLifeMap, 30);
+}
+
+/** Carte d'un voyage (dashboard) */
+function tripCardHTML(t){
+  const cover = t.imageUrl
+    ? `background-image:url('${esc(t.imageUrl)}')`
+    : `background-image:${COVERS[hashIndex(t.name, COVERS.length)]}`;
+  const nbH = (t.hotels||[]).length, nbE = (t.excursions||[]).length;
+  return `
+    <article class="trip-card" onclick="openTrip('${t.id}')">
+      <div class="cover" style="${cover}">
+        <div class="scrim"></div>
+        <div class="meta">
+          <h3>${esc(t.name)}</h3>
+          <div class="when">${fmtRange(t.startDate, t.endDate)}</div>
+        </div>
+      </div>
+      <div class="foot">
+        <span class="dest">📍 ${esc(tripDestLabel(t))}</span>
+        <span>${nbH} hôtel${nbH>1?'s':''} · ${nbE} excursion${nbE>1?'s':''}</span>
+      </div>
+    </article>`;
+}
+/* Choisit un dégradé stable selon le nom */
+function hashIndex(str, mod){ let h=0; for(const c of (str||'')) h=(h*31+c.charCodeAt(0))>>>0; return h%mod; }
+
+/* ---- Carte Leaflet "Ma carte de vie" ---- */
+function initLifeMap(){
+  const node = el('lifemap');
+  if(!node) return;
+  if(!lifemap){
+    lifemap = L.map(node,{ zoomControl:true, attributionControl:false }).setView([30,10], 1.4);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:18 }).addTo(lifemap);
+    markersLayer = L.layerGroup().addTo(lifemap);
+    previewLayer = L.layerGroup().addTo(lifemap);
+    /* Clic carte : si le formulaire d'ajout est ouvert, on y pose le point ;
+       sinon on ouvre le formulaire pré-localisé. */
+    lifemap.on('click', e => {
+      const formOpen = el('overlay').classList.contains('show') && document.getElementById('v-country');
+      if(formOpen) setPending(e.latlng.lat, e.latlng.lng, false);
+      else openVisitedForm(e.latlng.lat, e.latlng.lng);
+    });
+  }
+  /* La carte peut s'initialiser avant que le conteneur ait sa taille */
+  setTimeout(()=> lifemap && lifemap.invalidateSize(), 60);
+  refreshMarkers();
+}
+function refreshMarkers(){
+  if(!markersLayer) return;
+  markersLayer.clearLayers();
+  const pts = [];
+  state.visited.forEach(v=>{
+    if(v.lat==null || v.lng==null) return;
+    const km = Number(v.radius)||0;
+    /* Rayon de visite : un cercle proportionnel à la zone explorée */
+    if(km>0){
+      L.circle([v.lat, v.lng], {
+        radius: km*1000, color:'#2B5D82', weight:1.5, fillColor:'#4C82AC', fillOpacity:.18
+      }).addTo(markersLayer);
+    }
+    const m = L.circleMarker([v.lat, v.lng], {
+      radius:7, color:'#2B5D82', weight:2, fillColor:'#4C82AC', fillOpacity:.9
+    }).bindPopup(`<b>${esc(v.city||v.country)}</b><br>${esc(v.country)}${km>0?`<br>Rayon ${km} km`:''}`);
+    m.addTo(markersLayer); pts.push([v.lat,v.lng]);
+  });
+  if(pts.length>=2){ try{ lifemap.fitBounds(pts,{padding:[30,30],maxZoom:5}); }catch(e){} }
+}
+
+/* ------------------------------------------------------------------
+   5.B  ÉCRAN VOYAGE
+   ------------------------------------------------------------------ */
+function currentTrip(){ return state.trips.find(t=>t.id===route.tripId); }
+
+function renderTrip(){
+  const t = currentTrip();
+  if(!t){ goDashboard(); return; }
+  el('fab').style.display = 'none';
+
+  /* En-tête avec retour + édition du voyage (gestion des étapes) */
+  el('topbar').innerHTML = `
+    <button class="back" onclick="goDashboard()" aria-label="Retour">‹</button>
+    <div class="title">
+      <div class="kicker">${esc(tripDestLabel(t))} · ${fmtRange(t.startDate,t.endDate)}</div>
+      <h1 class="small">${esc(t.name)}</h1>
+    </div>
+    <button class="back" onclick="openTripEdit('${t.id}')" aria-label="Modifier le voyage" title="Modifier le voyage et ses étapes">✎</button>`;
+
+  /* Contenu selon l'onglet */
+  if(route.tab==='hotels')      renderHotels(t);
+  else if(route.tab==='exc')    renderExcursions(t);
+  else if(route.tab==='valise') renderValise(t);
+  else if(route.tab==='log')    renderLog(t);
+
+  /* Barre d'onglets basse */
+  el('bottombar').style.display = 'flex';
+  el('bottombar').innerHTML = `
+    ${tabBtn('hotels','🏨','Hôtels')}
+    ${tabBtn('exc','🗺️','Excursions')}
+    ${tabBtn('valise','🧳','Valise')}
+    ${tabBtn('log','📔','Carnet')}`;
+}
+function tabBtn(id, ic, label){
+  return `<button class="${route.tab===id?'active':''}" onclick="switchTab('${id}')">
+    <span class="ic">${ic}</span>${label}</button>`;
+}
+function switchTab(id){ route.tab=id; renderTrip(); window.scrollTo(0,0); }
+
+/* ---------- Onglet A : Hébergements ---------- */
+function renderHotels(t){
+  const hotels = [...(t.hotels||[])].sort((a,b)=> (a.arrival||'').localeCompare(b.arrival||''));
+  const totalNuits = hotels.reduce((s,h)=>s+nights(h.arrival,h.departure),0);
+
+  const body = hotels.length
+    ? `<div class="timeline">${hotels.map(hotelCardHTML).join('')}</div>`
+    : `<div class="empty"><div class="big">🏨</div>Aucun hébergement.<br>Ajoutez votre premier hôtel ci-dessous.</div>`;
+
+  el('view').innerHTML = `
+    <section>
+      <div class="section-head">
+        <h2>Hébergements</h2>
+        <span class="muted">${hotels.length} étape${hotels.length>1?'s':''} · ${totalNuits} nuit${totalNuits>1?'s':''}</span>
+      </div>
+      <button class="btn" onclick="openHotelForm()">＋ Ajouter un hébergement</button>
+      <div class="spacer"></div><div class="spacer"></div>
+      ${body}
+    </section>`;
+}
+function hotelCardHTML(h){
+  const n = nights(h.arrival, h.departure);
+  const tel = h.phone ? `<div class="kv"><span class="k">Téléphone</span><span class="v"><a href="tel:${esc(h.phone)}">${esc(h.phone)}</a></span></div>` : '';
+  const adr = h.address ? `<div class="kv"><span class="k">Adresse</span><span class="v"><a target="_blank" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(h.address)}">${esc(h.address)}</a></span></div>` : '';
+  const resa = h.reservation ? `<div class="kv"><span class="k">N° réservation</span><span class="v">${esc(h.reservation)}</span></div>` : '';
+  return `
+  <div class="tl-item">
+    <div class="acc" id="acc-${h.id}">
+      <div class="acc-head" onclick="toggleAcc('${h.id}')">
+        <div class="grow">
+          <h3>${esc(h.name)}</h3>
+          <div class="sub">${fmtDate(h.arrival)} → ${fmtDate(h.departure)}</div>
+        </div>
+        <span class="nights">${n} nuit${n>1?'s':''}</span>
+        <span class="chev">⌄</span>
+      </div>
+      <div class="acc-body">
+        <div class="kv"><span class="k">Arrivée</span><span class="v">${fmtDate(h.arrival)} · check-in ${esc(h.checkin||'—')}</span></div>
+        <div class="kv"><span class="k">Départ</span><span class="v">${fmtDate(h.departure)} · check-out ${esc(h.checkout||'—')}</span></div>
+        ${adr}${tel}${resa}
+        <div class="card-actions">
+          <button class="btn ghost sm" onclick="openHotelForm('${h.id}')">Modifier</button>
+          <button class="btn warn sm" onclick="deleteHotel('${h.id}')">Supprimer</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+function toggleAcc(id){ el('acc-'+id)?.classList.toggle('open'); }
+
+/* ---------- Onglet B : Excursions ---------- */
+function renderExcursions(t){
+  const exc = t.excursions||[];
+  const budget = exc.reduce((s,e)=>s+(Number(e.price)||0),0);
+  const planning = exc.filter(e=>e.type==='planning').sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+  const idees    = exc.filter(e=>e.type==='idea');
+
+  const list = route.excSub==='planning'
+    ? (planning.length ? planning.map(e=>excCardHTML(e,t)).join('')
+        : `<div class="empty"><div class="big">🗺️</div>Aucune activité planifiée.</div>`)
+    : (idees.length ? `<div class="wish">${idees.map(e=>excCardHTML(e,t)).join('')}</div>`
+        : `<div class="empty"><div class="big">💡</div>Votre boîte à idées est vide.<br>Notez les envies à faire « si on a le temps ».</div>`);
+
+  const planningHeader = route.excSub==='planning'
+    ? `<button class="btn ghost" onclick="openAgenda()" style="margin-bottom:14px">📅 Visualiser en mode agenda</button>`
+    : '';
+
+  el('view').innerHTML = `
+    <section>
+      <div class="budget-banner">
+        <div><div class="lbl">Budget excursions</div><div class="amount">${euros(budget)}</div></div>
+        <div style="text-align:right"><div class="lbl">Activités</div><div class="amount">${exc.length}</div></div>
+      </div>
+      <button class="btn" onclick="openExcForm()">＋ Ajouter une excursion</button>
+      <div class="spacer"></div><div class="spacer"></div>
+      <div class="subtabs">
+        <button class="${route.excSub==='planning'?'active':''}" onclick="switchExcSub('planning')">📌 Mon planning</button>
+        <button class="${route.excSub==='idea'?'active':''}" onclick="switchExcSub('idea')">💡 Boîte à idées</button>
+      </div>
+      ${planningHeader}
+      ${list}
+    </section>`;
+}
+function switchExcSub(s){ route.excSub=s; renderTrip(); }
+function excCardHTML(e, t){
+  const hotel = e.fromHotelId ? (t.hotels||[]).find(h=>h.id===e.fromHotelId) : null;
+  const step  = e.stepId ? (t.steps||[]).find(s=>s.id===e.stepId) : null;
+  const bits = [];
+  if(step)         bits.push(`<span>🧭 ${esc(step.label)}</span>`);
+  if(e.type==='planning' && e.date) bits.push(`<span>📅 ${fmtDate(e.date)}</span>`);
+  if(hotel)        bits.push(`<span>🏨 Depuis ${esc(hotel.name)}</span>`);
+  if(e.travelTime) bits.push(`<span>🚗 ${esc(e.travelTime)}</span>`);
+  return `
+  <div class="exc-card">
+    <div class="top">
+      <h3>${esc(e.name)}</h3>
+      <span class="price">${Number(e.price)>0?euros(e.price):'Gratuit'}</span>
+    </div>
+    ${bits.length?`<div class="meta-line">${bits.join('')}</div>`:''}
+    ${e.info?`<div class="tips">${esc(e.info)}</div>`:''}
+    <div class="card-actions">
+      <button class="btn ghost sm" onclick="openExcForm('${e.id}')">Modifier</button>
+      <button class="btn warn sm" onclick="deleteExc('${e.id}')">Supprimer</button>
+    </div>
+  </div>`;
+}
+
+/* ---------- Vue agenda (planning jour par jour) ---------- */
+/* Itère les dates ISO de a à b inclus (max 120 jours de sécurité). */
+function dateRange(a, b){
+  const out = [];
+  if(!a || !b) return out;
+  let d = new Date(a+'T00:00:00'); const end = new Date(b+'T00:00:00');
+  let guard = 0;
+  while(d <= end && guard++ < 120){ out.push(d.toISOString().slice(0,10)); d.setDate(d.getDate()+1); }
+  return out;
+}
+const WEEKDAYS = ["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
+function weekdayLabel(iso){ const d=new Date(iso+'T00:00:00'); return isNaN(d)?'':WEEKDAYS[d.getDay()]; }
+
+function openAgenda(){
+  const t = currentTrip();
+  const hotels = t.hotels||[];
+  const planning = (t.excursions||[]).filter(e=>e.type==='planning');
+
+  /* Bornes de l'agenda : toutes les dates connues (voyage, hôtels, excursions) */
+  const dates = [t.startDate, t.endDate,
+    ...hotels.flatMap(h=>[h.arrival,h.departure]),
+    ...planning.map(e=>e.date)].filter(Boolean).sort();
+  if(!dates.length){
+    openSheet(`<h2>Agenda du voyage</h2>
+      <div class="empty"><div class="big">📅</div>Ajoutez des dates d'hôtel ou d'excursion pour générer l'agenda.</div>
+      <div class="spacer"></div><button class="btn ghost" onclick="closeSheet()">Fermer</button>`);
+    return;
+  }
+  const days = dateRange(dates[0], dates[dates.length-1]);
+
+  const dayBlocks = days.map((d, i)=>{
+    /* Hôtel où l'on dort cette nuit : arrival <= d < departure */
+    const sleeping = hotels.filter(h=> h.arrival && h.departure && h.arrival<=d && d<h.departure);
+    /* Arrivées / départs du jour */
+    const arrivals = hotels.filter(h=> h.arrival===d);
+    const departures = hotels.filter(h=> h.departure===d);
+    const dayExc = planning.filter(e=> e.date===d).sort((a,b)=>(a.travelTime||'').localeCompare(b.travelTime||''));
+
+    const hotelRows = sleeping.map(h=>`
+      <div class="ag-row hotel">
+        <span class="ag-ic">🏨</span>
+        <div><b>${esc(h.name)}</b>${h.address?`<div class="ag-sub">📍 ${esc(h.address)}</div>`:''}</div>
+      </div>`).join('');
+    const moveRows = [
+      ...arrivals.map(h=>`<div class="ag-row move"><span class="ag-ic">🛬</span><div>Check-in ${esc(h.name)}${h.checkin?` · ${esc(h.checkin)}`:''}</div></div>`),
+      ...departures.map(h=>`<div class="ag-row move"><span class="ag-ic">🧳</span><div>Check-out ${esc(h.name)}${h.checkout?` · ${esc(h.checkout)}`:''}</div></div>`)
+    ].join('');
+    const excRows = dayExc.map(e=>{
+      const from = e.fromHotelId ? (hotels.find(h=>h.id===e.fromHotelId)) : null;
+      const meta = [from?`depuis ${esc(from.name)}`:'', e.travelTime?`🚗 ${esc(e.travelTime)}`:''].filter(Boolean).join(' · ');
+      return `<div class="ag-row exc">
+        <span class="ag-ic">🗺️</span>
+        <div><b>${esc(e.name)}</b> ${Number(e.price)>0?`<span class="ag-price">${euros(e.price)}</span>`:''}
+        ${meta?`<div class="ag-sub">${meta}</div>`:''}</div>
+      </div>`;
+    }).join('');
+
+    const empty = (!hotelRows && !moveRows && !excRows)
+      ? `<div class="ag-sub" style="padding:4px 0">Journée libre.</div>` : '';
+
+    return `
+      <div class="ag-day">
+        <div class="ag-date"><span class="ag-num">J${i+1}</span> ${weekdayLabel(d)} ${fmtDate(d)}</div>
+        ${moveRows}${hotelRows}${excRows}${empty}
+      </div>`;
+  }).join('');
+
+  openSheet(`
+    <h2>Agenda du voyage</h2>
+    <div class="sub">${esc(t.name)} · ${days.length} jour${days.length>1?'s':''}</div>
+    <div class="agenda">${dayBlocks}</div>
+    <div class="spacer"></div>
+    <button class="btn ghost" onclick="closeSheet()">Fermer</button>
+  `);
+}
+function renderValise(t){
+  /* Météo simulée (hors-ligne) selon destination + saison */
+  const w = fakeWeather(t);
+
+  /* Première visite : proposer la génération automatique */
+  if(!t.packing || !t.packing.initialized){
+    el('view').innerHTML = `
+      <section>
+        <div class="weather-card">
+          <div class="emoji">${w.emoji}</div>
+          <div class="info"><div class="t">${w.temp}°C</div><div class="d">Rappel : ${w.label} à ${esc(tripDestLabel(t))}</div></div>
+        </div>
+        <div class="empty" style="padding:34px 18px">
+          <div class="big">🧳</div>
+          <p>Votre valise est vide.<br>Générez les indispensables (Lui, Moi${t.withDog?', Chien 🐶':''}…), puis personnalisez.</p>
+          <div class="spacer"></div>
+          <button class="btn" onclick="generateValise()">✨ Générer ma valise</button>
+        </div>
+      </section>`;
+    return;
+  }
+
+  const items = t.packing.items;
+  /* catégories connues + module chien si on voyage avec le chien
+     + d'éventuelles catégories "héritées" (anciennes valises) pour ne rien perdre */
+  const known = Object.keys(VALISE_BASE).concat(t.withDog ? [CAT_DOG] : []);
+  const extra = [...new Set(items.map(i=>i.category))].filter(c=>!known.includes(c));
+  const cats = [...known, ...extra];
+  const blocks = cats.map(cat=>{
+    const list = items.filter(i=>i.category===cat);
+    const done = list.filter(i=>i.checked).length;
+    const rows = list.map(i=>`
+      <div class="pack-item ${i.checked?'done':''}">
+        <div class="box" onclick="togglePack('${i.id}')">${i.checked?'✓':''}</div>
+        <div class="txt" onclick="togglePack('${i.id}')">${esc(i.label)}</div>
+        <button class="del" onclick="delPack('${i.id}')" aria-label="Retirer">✕</button>
+      </div>`).join('') || `<div class="pack-item"><div class="txt muted">Catégorie vide</div></div>`;
+    return `
+      <div class="cat-block">
+        <div class="cat-head">
+          <span style="font-size:18px">${CAT_ICONS[cat]||'•'}</span>
+          <h3>${esc(cat)}</h3>
+          <span class="count">${done}/${list.length}</span>
+        </div>
+        <div class="pack-list">${rows}</div>
+        <div class="add-inline">
+          <input id="add-${btoa(unescape(encodeURIComponent(cat))).replace(/=/g,'')}" placeholder="Ajouter dans « ${esc(cat)} »" />
+          <button class="btn sm" onclick="addPack('${esc(cat)}')">＋</button>
+        </div>
+      </div>`;
+  }).join('');
+
+  const totalDone = items.filter(i=>i.checked).length;
+
+  el('view').innerHTML = `
+    <section>
+      <div class="weather-card">
+        <div class="emoji">${w.emoji}</div>
+        <div class="info"><div class="t">${w.temp}°C</div><div class="d">Rappel : ${w.label} à ${esc(tripDestLabel(t))}</div></div>
+      </div>
+
+      <div class="dog-toggle">
+        <div><b>🐶 Module Chien</b><div class="muted">${t.withDog?'Activé pour ce voyage':'Affaires pour votre compagnon'}</div></div>
+        <button class="btn ${t.withDog?'warn':'ghost'} sm" onclick="toggleDog()">${t.withDog?'Retirer':'Activer'}</button>
+      </div>
+
+      <div class="section-head">
+        <h2>À emporter</h2>
+        <span class="muted">${totalDone}/${items.length} prêt${totalDone>1?'s':''}</span>
+      </div>
+      ${blocks}
+
+      <button class="btn warn" onclick="resetValise()">🗑️ Vider / réinitialiser la valise</button>
+      <div class="spacer"></div>
+    </section>`;
+}
+
+/* Météo simulée déterministe (aucune connexion requise) */
+function fakeWeather(t){
+  const month = t.startDate ? new Date(t.startDate+'T00:00:00').getMonth() : new Date().getMonth();
+  /* base saisonnière hémisphère nord + petite variation stable selon destination */
+  const seasonal = [6,8,12,16,21,25,28,27,23,17,11,7][month];
+  const jitter = (hashIndex(t.destination||t.name,7)) - 3;
+  const temp = Math.max(-5, seasonal + jitter);
+  let emoji='☀️', label='ensoleillé';
+  if(temp<=2){ emoji='❄️'; label='froid, prévoyez chaud'; }
+  else if(temp<=10){ emoji='🌥️'; label='frais'; }
+  else if(temp<=18){ emoji='⛅'; label='doux'; }
+  else if(temp<=26){ emoji='☀️'; label='agréable'; }
+  else { emoji='🔥'; label='chaud, légers vêtements'; }
+  return { temp, emoji, label };
+}
+
+/* ==================================================================
+   6. ACTIONS — CARTE DE VIE
+   ================================================================== */
+function openVisitedForm(lat=null, lng=null){
+  const opts = PAYS_NOMS.map(p=>`<option value="${p}">`).join('');
+  pendingPlace = { lat: (lat!=null?lat:null), lng: (lng!=null?lng:null) };
+  openSheet(`
+    <h2>Ajouter un lieu visité</h2>
+    <div class="sub">Choisissez le pays, précisez la ville, puis ajustez le rayon exploré.</div>
+    <label class="field"><span>1 · Pays</span>
+      <input id="v-country" list="paysList" placeholder="ex : Italie" autocomplete="off" onchange="onCountryPick()" />
+      <datalist id="paysList">${opts}</datalist>
+    </label>
+    <label class="field"><span>2 · Ville (optionnel)</span>
+      <div class="add-inline">
+        <input id="v-city" placeholder="ex : Florence"
+               onkeydown="if(event.key==='Enter'){event.preventDefault();geocodeCity();}" />
+        <button class="btn sm" type="button" id="v-geo" onclick="geocodeCity()">📍 Localiser</button>
+      </div>
+    </label>
+    <label class="field"><span>3 · Rayon de visite : <b id="v-radius-val">Ponctuel</b></span>
+      <input type="range" id="v-radius" min="0" max="300" step="5" value="0" oninput="onRadiusInput()" />
+    </label>
+    <div class="coords-hint" id="v-coords">Aucune position — touchez la carte ou utilisez « Localiser ».</div>
+    <button class="btn" onclick="addVisited()">Ajouter à ma carte</button>
+    <div class="spacer"></div>
+    <button class="btn ghost" onclick="closeSheet()">Annuler</button>
+  `);
+  /* aperçu initial si un point a été cliqué sur la carte */
+  setTimeout(()=>{ onRadiusInput(); if(pendingPlace.lat!=null) setPending(pendingPlace.lat, pendingPlace.lng, true); $('#v-country')?.focus(); }, 50);
+}
+
+/** Met à jour le rayon affiché + l'aperçu. */
+function getFormRadius(){ const s=$('#v-radius'); return s?Number(s.value):0; }
+function onRadiusInput(){
+  const v=getFormRadius(); const l=$('#v-radius-val');
+  if(l) l.textContent = v>0 ? `${v} km` : 'Ponctuel';
+  drawPreview();
+}
+/** Sélection d'un pays connu : on centre la carte sur son centroïde. */
+function onCountryPick(){
+  const c = PAYS[($('#v-country')?.value||'').trim()];
+  if(c) setPending(c[0], c[1], true);
+}
+/** Géocodage de la ville (en ligne, repli hors-ligne sur le centre du pays). */
+async function geocodeCity(){
+  const country = ($('#v-country')?.value||'').trim();
+  const city    = ($('#v-city')?.value||'').trim();
+  const q = [city, country].filter(Boolean).join(', ');
+  if(!q){ toast('Indiquez une ville ou un pays.'); return; }
+  const btn = $('#v-geo'); if(btn){ btn.disabled=true; btn.textContent='…'; }
+  try{
+    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q);
+    const res = await fetch(url, { headers:{ 'Accept-Language':'fr' } });
+    const data = await res.json();
+    if(data && data[0]){
+      setPending(parseFloat(data[0].lat), parseFloat(data[0].lon), true);
+      toast('📍 ' + (city||country) + ' localisé');
+    } else {
+      toast('Introuvable — touchez la carte pour situer.');
+    }
+  }catch(e){
+    /* hors-ligne : on retombe sur le centre du pays */
+    const c = PAYS[country];
+    if(c){ setPending(c[0], c[1], true); toast('Hors-ligne : centré sur le pays. Touchez la carte pour affiner.'); }
+    else toast('Hors-ligne : touchez la carte pour situer la ville.');
+  }finally{
+    if(btn){ btn.disabled=false; btn.textContent='📍 Localiser'; }
+  }
+}
+/** Fixe la position en cours + rafraîchit l'aperçu (et recentre la carte). */
+function setPending(lat, lng, fly){
+  pendingPlace = { lat, lng };
+  const lab = $('#v-coords');
+  if(lab) lab.textContent = (lat!=null) ? `Position : ${lat.toFixed(3)}, ${lng.toFixed(3)}` : 'Aucune position.';
+  drawPreview();
+  if(fly && lifemap && lat!=null){
+    try{ lifemap.flyTo([lat,lng], 6, { duration:.6 }); }catch(e){ lifemap.setView([lat,lng], 6); }
+  }
+}
+/** Dessine l'aperçu (point + cercle de rayon) en orange. */
+function drawPreview(){
+  if(!previewLayer) return;
+  previewLayer.clearLayers();
+  if(pendingPlace.lat==null) return;
+  const km = getFormRadius();
+  if(km>0){
+    L.circle([pendingPlace.lat,pendingPlace.lng], {
+      radius:km*1000, color:'#BE6B43', weight:1.5, fillColor:'#BE6B43', fillOpacity:.15, dashArray:'4'
+    }).addTo(previewLayer);
+  }
+  L.circleMarker([pendingPlace.lat,pendingPlace.lng], {
+    radius:8, color:'#BE6B43', weight:2, fillColor:'#fff', fillOpacity:1
+  }).addTo(previewLayer);
+}
+function addVisited(){
+  const country = ($('#v-country')?.value||'').trim();
+  const city    = ($('#v-city')?.value||'').trim();
+  if(!country){ toast('Sélectionnez d\'abord un pays.'); return; }
+  let { lat, lng } = pendingPlace;
+  if(lat==null){
+    const c = PAYS[country];
+    if(c){ lat = c[0] + (Math.random()-.5)*3; lng = c[1] + (Math.random()-.5)*3; }
+  }
+  state.visited.push({ id:uid(), country, city, lat, lng, radius:getFormRadius() });
+  pendingPlace = { lat:null, lng:null };
+  if(previewLayer) previewLayer.clearLayers();
+  save(); closeSheet(); renderDashboard();
+  toast(`✓ ${city||country} ajouté à votre carte`);
+}
+function removeVisited(id){
+  state.visited = state.visited.filter(v=>v.id!==id);
+  save(); renderDashboard();
+}
+
+/* ==================================================================
+   7. ACTIONS — VOYAGES
+   ================================================================== */
+/* Étapes en cours d'édition dans la modale (création ou modification) */
+let formSteps = [];
+
+/** Bloc HTML « ajouter une étape » réutilisé en création et édition. */
+function stepAdderHTML(opts){
+  return `
+    <label class="field"><span>Étapes du voyage (pays / villes)</span>
+      <div class="add-inline">
+        <input id="t-step" list="paysList2" placeholder="ex : Italie" autocomplete="off"
+               onkeydown="if(event.key==='Enter'){event.preventDefault();addFormStep();}" />
+        <button class="btn sm" type="button" onclick="addFormStep()">＋</button>
+      </div>
+      <datalist id="paysList2">${opts}</datalist>
+    </label>
+    <div id="t-steps-chips" class="stamps" style="padding:0 0 8px"></div>`;
+}
+function stepChipsHTML(){
+  if(!formSteps.length) return `<span class="muted" style="padding:0 0 8px">Aucune étape ajoutée.</span>`;
+  return formSteps.map((s,i)=>`<span class="stamp" style="transform:none">
+      <b>${esc(s.label)}</b>
+      <button title="Retirer" onclick="removeFormStep(${i})">✕</button></span>`).join('');
+}
+function renderStepChips(){ const b=el('t-steps-chips'); if(b) b.innerHTML = stepChipsHTML(); }
+function addFormStep(){
+  const inp = el('t-step'); const label = (inp?.value||'').trim();
+  if(!label){ toast('Saisissez un pays ou une ville.'); return; }
+  formSteps.push({ id:uid(), label });
+  inp.value=''; inp.focus();
+  renderStepChips();
+  checkAlreadyVisitedMulti(label);   /* alerte "déjà visité" */
+}
+function removeFormStep(i){ formSteps.splice(i,1); renderStepChips(); }
+
+function openTripForm(){
+  formSteps = [];
+  const opts = PAYS_NOMS.map(p=>`<option value="${p}">`).join('');
+  openSheet(`
+    <h2>Créer un voyage</h2>
+    <div class="sub">Un nouveau carnet pour vos aventures. Ajoutez autant d'étapes que nécessaire.</div>
+    <div id="t-notice" class="notice"></div>
+    <label class="field"><span>Nom du voyage</span>
+      <input id="t-name" placeholder="ex : Roadtrip Italie & Suisse" />
+    </label>
+    <div class="row2">
+      <label class="field"><span>Date de début</span><input type="date" id="t-start" /></label>
+      <label class="field"><span>Date de fin</span><input type="date" id="t-end" /></label>
+    </div>
+    ${stepAdderHTML(opts)}
+    <label class="check-row" style="margin:2px 0 14px">
+      <input type="checkbox" id="t-dog" />
+      <span>🐶 Je voyage avec mon chien <span class="muted">(ajoute le module Chien à la valise)</span></span>
+    </label>
+    <label class="field"><span>Photo d'illustration — URL (optionnel)</span>
+      <input id="t-img" placeholder="https://… (laisser vide pour un visuel par défaut)" />
+    </label>
+    <button class="btn" onclick="createTrip()">Créer le carnet</button>
+    <div class="spacer"></div>
+    <button class="btn ghost" onclick="closeSheet()">Annuler</button>
+  `);
+  renderStepChips();
+  setTimeout(()=>$('#t-name')?.focus(), 50);
+}
+
+/** Édition d'un voyage existant (infos + étapes). */
+function openTripEdit(id){
+  const t = state.trips.find(x=>x.id===id); if(!t) return;
+  formSteps = (t.steps||[]).map(s=>({ id:s.id||uid(), label:s.label }));
+  const opts = PAYS_NOMS.map(p=>`<option value="${p}">`).join('');
+  openSheet(`
+    <h2>Modifier le voyage</h2>
+    <div class="sub">Infos et étapes du carnet.</div>
+    <div id="t-notice" class="notice"></div>
+    <label class="field"><span>Nom du voyage</span>
+      <input id="t-name" value="${esc(t.name)}" /></label>
+    <div class="row2">
+      <label class="field"><span>Date de début</span><input type="date" id="t-start" value="${esc(t.startDate||'')}" /></label>
+      <label class="field"><span>Date de fin</span><input type="date" id="t-end" value="${esc(t.endDate||'')}" /></label>
+    </div>
+    ${stepAdderHTML(opts)}
+    <label class="check-row" style="margin:2px 0 14px">
+      <input type="checkbox" id="t-dog" ${t.withDog?'checked':''} />
+      <span>🐶 Je voyage avec mon chien</span>
+    </label>
+    <label class="field"><span>Photo d'illustration — URL (optionnel)</span>
+      <input id="t-img" value="${esc(t.imageUrl||'')}" placeholder="https://…" /></label>
+    <button class="btn" onclick="saveTripEdit('${t.id}')">Enregistrer</button>
+    <div class="spacer"></div>
+    <button class="btn warn" onclick="deleteTrip('${t.id}')">🗑️ Supprimer ce voyage</button>
+    <div class="spacer"></div>
+    <button class="btn ghost" onclick="closeSheet()">Annuler</button>
+  `);
+  renderStepChips();
+}
+
+/* Alerte "déjà visité" déclenchée à l'ajout d'une étape */
+function checkAlreadyVisitedMulti(label){
+  const n = el('t-notice'); if(!n) return;
+  const l = (label||'').trim().toLowerCase();
+  const hit = l && state.visited.some(v =>
+    (v.country||'').toLowerCase()===l || (v.city||'').toLowerCase()===l);
+  if(hit){ n.innerHTML = `✦ « ${esc(label)} » déjà visité ! Prêt pour une redécouverte ?`; n.classList.add('show'); }
+  else n.classList.remove('show');
+}
+
+function createTrip(){
+  const name = $('#t-name').value.trim();
+  if(!name){ toast('Donnez un nom à votre voyage.'); return; }
+  const steps = formSteps.slice();
+  const trip = {
+    id: uid(),
+    name,
+    startDate: $('#t-start').value || '',
+    endDate:   $('#t-end').value   || '',
+    steps,
+    destination: steps.map(s=>s.label).join(' · '),  /* compat affichage */
+    withDog: $('#t-dog')?.checked || false,
+    imageUrl: $('#t-img').value.trim(),
+    hotels: [], excursions: [], logbook: [],
+    packing: { initialized:false, items:[] }
+  };
+  state.trips.unshift(trip);
+  save(); closeSheet();
+  route = { screen:'trip', tripId:trip.id, tab:'hotels', excSub:'planning' };
+  render();
+  toast('✓ Carnet créé — bon voyage !');
+}
+
+function saveTripEdit(id){
+  const t = state.trips.find(x=>x.id===id); if(!t) return;
+  const name = $('#t-name').value.trim();
+  if(!name){ toast('Donnez un nom à votre voyage.'); return; }
+  t.name      = name;
+  t.startDate = $('#t-start').value || '';
+  t.endDate   = $('#t-end').value   || '';
+  t.steps     = formSteps.slice();
+  t.destination = t.steps.map(s=>s.label).join(' · ');
+  t.withDog   = $('#t-dog')?.checked || false;
+  t.imageUrl  = $('#t-img').value.trim();
+  /* si la valise est déjà générée, on ajoute/retire le module chien en conséquence */
+  if(t.packing && t.packing.initialized) ensureDogItems(t, t.withDog);
+  /* détache les excursions rattachées à une étape supprimée */
+  const ids = new Set(t.steps.map(s=>s.id));
+  (t.excursions||[]).forEach(e=>{ if(e.stepId && !ids.has(e.stepId)) e.stepId=''; });
+  save(); closeSheet(); renderTrip();
+  toast('✓ Voyage mis à jour');
+}
+function openTrip(id){
+  route = { screen:'trip', tripId:id, tab:'hotels', excSub:'planning' };
+  render();
+}
+function goDashboard(){
+  route.screen='dashboard';
+  render();
+}
+function deleteTrip(id){
+  if(!confirm('Supprimer ce voyage et tout son contenu ?')) return;
+  state.trips = state.trips.filter(t=>t.id!==id);
+  save(); closeSheet(); goDashboard();
+}
+
+/* ==================================================================
+   8. ACTIONS — HÔTELS
+   ================================================================== */
+function openHotelForm(id=null){
+  const t = currentTrip();
+  const h = id ? (t.hotels||[]).find(x=>x.id===id) : {};
+  openSheet(`
+    <h2>${id?'Modifier':'Ajouter'} un hébergement</h2>
+    <div class="sub">Le nombre de nuits est calculé automatiquement.</div>
+    <label class="field"><span>Nom de l'hôtel / logement</span>
+      <input id="h-name" value="${esc(h.name||'')}" placeholder="ex : Hôtel Duomo" /></label>
+    <div class="row2">
+      <label class="field"><span>Date d'arrivée</span><input type="date" id="h-arr" value="${esc(h.arrival||'')}" oninput="previewNights()" /></label>
+      <label class="field"><span>Date de départ</span><input type="date" id="h-dep" value="${esc(h.departure||'')}" oninput="previewNights()" /></label>
+    </div>
+    <div id="h-nights" class="muted center" style="margin:-6px 0 12px"></div>
+    <div class="row2">
+      <label class="field"><span>Heure check-in</span><input type="time" id="h-cin" value="${esc(h.checkin||'')}" /></label>
+      <label class="field"><span>Heure check-out</span><input type="time" id="h-cout" value="${esc(h.checkout||'')}" /></label>
+    </div>
+    <label class="field"><span>Adresse exacte</span>
+      <input id="h-adr" value="${esc(h.address||'')}" placeholder="ex : Via Roma 12, Florence" /></label>
+    <label class="field"><span>Numéro de téléphone</span>
+      <input id="h-tel" type="tel" value="${esc(h.phone||'')}" placeholder="+39 …" /></label>
+    <label class="field"><span>Numéro de réservation</span>
+      <input id="h-res" value="${esc(h.reservation||'')}" placeholder="ex : BK-48213" /></label>
+    <button class="btn" onclick="saveHotel('${id||''}')">${id?'Enregistrer':'Ajouter cet hébergement'}</button>
+    <div class="spacer"></div>
+    <button class="btn ghost" onclick="closeSheet()">Annuler</button>
+  `);
+  setTimeout(previewNights, 30);
+}
+function previewNights(){
+  const a=$('#h-arr')?.value, b=$('#h-dep')?.value, n=nights(a,b);
+  const node=$('#h-nights'); if(node) node.textContent = (a&&b)?`= ${n} nuit${n>1?'s':''}`:'';
+}
+function saveHotel(id){
+  const t = currentTrip();
+  const name = $('#h-name').value.trim();
+  if(!name){ toast('Nommez l\'hébergement.'); return; }
+  const data = {
+    name,
+    arrival:$('#h-arr').value, departure:$('#h-dep').value,
+    checkin:$('#h-cin').value, checkout:$('#h-cout').value,
+    address:$('#h-adr').value.trim(), phone:$('#h-tel').value.trim(),
+    reservation:$('#h-res').value.trim()
+  };
+  if(id){ Object.assign((t.hotels.find(h=>h.id===id)), data); }
+  else  { t.hotels.push({ id:uid(), ...data }); }
+  save(); closeSheet(); renderTrip();
+  toast('✓ Hébergement enregistré');
+}
+function deleteHotel(id){
+  const t = currentTrip();
+  if(!confirm('Supprimer cet hébergement ?')) return;
+  t.hotels = t.hotels.filter(h=>h.id!==id);
+  /* on détache les excursions liées à cet hôtel */
+  t.excursions.forEach(e=>{ if(e.fromHotelId===id) e.fromHotelId=''; });
+  save(); renderTrip();
+}
+
+/* ==================================================================
+   9. ACTIONS — EXCURSIONS
+   ================================================================== */
+function openExcForm(id=null){
+  const t = currentTrip();
+  const e = id ? (t.excursions||[]).find(x=>x.id===id) : { type: route.excSub };
+  const hotelOpts = `<option value="">— Aucun —</option>` +
+    (t.hotels||[]).map(h=>`<option value="${h.id}" ${e.fromHotelId===h.id?'selected':''}>${esc(h.name)}</option>`).join('');
+  const stepOpts = `<option value="">— Aucune —</option>` +
+    (t.steps||[]).map(s=>`<option value="${s.id}" ${e.stepId===s.id?'selected':''}>${esc(s.label)}</option>`).join('');
+  openSheet(`
+    <h2>${id?'Modifier':'Ajouter'} une excursion</h2>
+    <div class="sub">Planifiée ou simple idée — à vous de choisir.</div>
+    <label class="field"><span>Nom de l'activité</span>
+      <input id="e-name" value="${esc(e.name||'')}" placeholder="ex : Galerie des Offices" /></label>
+    <label class="field"><span>Étape du voyage</span>
+      <select id="e-step">${stepOpts}</select></label>
+    <div class="row2">
+      <label class="field"><span>Type</span>
+        <select id="e-type" onchange="excTypeToggle()">
+          <option value="planning" ${e.type==='planning'?'selected':''}>📌 Planning (réservé)</option>
+          <option value="idea" ${e.type==='idea'?'selected':''}>💡 Idée (si on a le temps)</option>
+        </select></label>
+      <label class="field"><span>Prix / tarif (€)</span>
+        <input id="e-price" type="number" min="0" step="1" value="${esc(e.price||'')}" placeholder="0" /></label>
+    </div>
+    <label class="field" id="e-date-wrap"><span>Date (planning)</span>
+      <input type="date" id="e-date" value="${esc(e.date||'')}" /></label>
+    <div class="row2">
+      <label class="field"><span>Départ depuis :</span>
+        <select id="e-hotel">${hotelOpts}</select></label>
+      <label class="field"><span>Temps de trajet estimé</span>
+        <input id="e-travel" value="${esc(e.travelTime||'')}" placeholder="ex : 25 min" /></label>
+    </div>
+    <label class="field"><span>Infos pratiques & tips</span>
+      <textarea id="e-info" placeholder="Horaires, réservation, astuces…">${esc(e.info||'')}</textarea></label>
+    <button class="btn" onclick="saveExc('${id||''}')">${id?'Enregistrer':'Ajouter cette excursion'}</button>
+    <div class="spacer"></div>
+    <button class="btn ghost" onclick="closeSheet()">Annuler</button>
+  `);
+  setTimeout(excTypeToggle, 20);
+}
+/* Masque le champ date pour les idées */
+function excTypeToggle(){
+  const isPlan = $('#e-type')?.value==='planning';
+  const wrap = $('#e-date-wrap'); if(wrap) wrap.style.display = isPlan?'block':'none';
+}
+function saveExc(id){
+  const t = currentTrip();
+  const name = $('#e-name').value.trim();
+  if(!name){ toast('Nommez l\'activité.'); return; }
+  const data = {
+    name,
+    type: $('#e-type').value,
+    stepId: $('#e-step').value,
+    price: $('#e-price').value || 0,
+    date: $('#e-type').value==='planning' ? $('#e-date').value : '',
+    fromHotelId: $('#e-hotel').value,
+    travelTime: $('#e-travel').value.trim(),
+    info: $('#e-info').value.trim()
+  };
+  if(id){ Object.assign(t.excursions.find(x=>x.id===id), data); }
+  else  { t.excursions.push({ id:uid(), ...data }); }
+  route.excSub = data.type;
+  save(); closeSheet(); renderTrip();
+  toast('✓ Excursion enregistrée');
+}
+function deleteExc(id){
+  const t = currentTrip();
+  if(!confirm('Supprimer cette excursion ?')) return;
+  t.excursions = t.excursions.filter(e=>e.id!==id);
+  save(); renderTrip();
+}
+
+/* ==================================================================
+   10. ACTIONS — VALISE
+   ================================================================== */
+function generateValise(){
+  const t = currentTrip();
+  const items = [];
+  Object.entries(VALISE_BASE).forEach(([cat,list])=>{
+    list.forEach(label=> items.push({ id:uid(), category:cat, label, checked:false }));
+  });
+  t.packing = { initialized:true, items };
+  /* Module chien généré automatiquement si on voyage avec le chien */
+  if(t.withDog) ensureDogItems(t, true);
+  save(); renderTrip();
+  toast(t.withDog ? '✨ Valise générée (chien inclus)' : '✨ Valise générée');
+}
+/** Ajoute ou retire les affaires du chien selon l'état souhaité. */
+function ensureDogItems(t, on){
+  t.packing.items = t.packing.items || [];
+  if(on){
+    const existing = new Set(t.packing.items.filter(i=>i.category===CAT_DOG).map(i=>i.label));
+    VALISE_CHIEN.forEach(label=>{
+      if(!existing.has(label)) t.packing.items.push({ id:uid(), category:CAT_DOG, label, checked:false });
+    });
+  }else{
+    t.packing.items = t.packing.items.filter(i=>i.category!==CAT_DOG);
+  }
+}
+function togglePack(id){
+  const t = currentTrip();
+  const it = t.packing.items.find(i=>i.id===id);
+  if(it){ it.checked = !it.checked; save(); renderTrip(); }
+}
+function delPack(id){
+  const t = currentTrip();
+  t.packing.items = t.packing.items.filter(i=>i.id!==id);
+  save(); renderTrip();
+}
+function addPack(cat){
+  const t = currentTrip();
+  const key = 'add-' + btoa(unescape(encodeURIComponent(cat))).replace(/=/g,'');
+  const inp = el(key); const label = (inp?.value||'').trim();
+  if(!label){ toast('Saisissez un élément.'); return; }
+  t.packing.items.push({ id:uid(), category:cat, label, checked:false });
+  save(); renderTrip();
+}
+function toggleDog(){
+  const t = currentTrip();
+  t.withDog = !t.withDog;
+  if(t.packing && t.packing.initialized) ensureDogItems(t, t.withDog);
+  save(); renderTrip();
+  toast(t.withDog ? '🐶 Module chien activé' : 'Module chien retiré');
+}
+function resetValise(){
+  const t = currentTrip();
+  if(!confirm('Vider entièrement la valise ?')) return;
+  t.packing = { initialized:false, items:[] };
+  save(); renderTrip();
+}
+
+/* ==================================================================
+   11. CARNET DE BORD (journal de fin de journée + photos)
+   ================================================================== */
+
+/* Date du jour au format ISO local (YYYY-MM-DD) */
+function todayISO(){
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+}
+
+/* Photos en cours d'édition (stockées en base64 compressé) */
+let logPhotos = [];
+
+/** Redimensionne/compresse une image (canvas) pour tenir dans localStorage. */
+function resizeImage(file, maxDim=1000, quality=0.72){
+  return new Promise((resolve, reject)=>{
+    const reader = new FileReader();
+    reader.onload = e=>{
+      const img = new Image();
+      img.onload = ()=>{
+        let { width, height } = img;
+        if(width > height && width > maxDim){ height = Math.round(height*maxDim/width); width = maxDim; }
+        else if(height > maxDim){ width = Math.round(width*maxDim/height); height = maxDim; }
+        const c = document.createElement('canvas'); c.width = width; c.height = height;
+        c.getContext('2d').drawImage(img, 0, 0, width, height);
+        resolve(c.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject; img.src = e.target.result;
+    };
+    reader.onerror = reject; reader.readAsDataURL(file);
+  });
+}
+async function handleLogPhotos(input){
+  const files = [...input.files];
+  for(const file of files){
+    if(logPhotos.length >= 8){ toast('8 photos maximum par entrée'); break; }
+    try{
+      const dataUrl = await resizeImage(file);
+      /* Connecté + en ligne : on héberge la photo sur le NAS (URL légère) et
+         on évite de gonfler le stockage local. Sinon : repli base64 hors-ligne.
+         Le rendu accepte indifféremment une URL http(s) ou un dataURL. */
+      let stored = dataUrl;
+      if(syncEnabled() && navigator.onLine){
+        try{ stored = await uploadPhoto(dataUrl); }
+        catch(e){ /* upload KO : on garde le base64, ça partira à la synchro */ }
+      }
+      logPhotos.push(stored);
+    }catch(e){ toast('Image illisible'); }
+  }
+  input.value = '';
+  renderLogPhotos();
+}
+function renderLogPhotos(){
+  const box = el('log-photos'); if(!box) return;
+  box.innerHTML = logPhotos.length
+    ? logPhotos.map((u,i)=>`<div class="thumb" style="background-image:url('${u}')">
+        <button onclick="removeLogPhoto(${i})" aria-label="Retirer la photo">✕</button></div>`).join('')
+    : `<span class="muted">Aucune photo ajoutée.</span>`;
+}
+function removeLogPhoto(i){ logPhotos.splice(i,1); renderLogPhotos(); }
+
+/* ---- Rendu de l'onglet : un bloc par jour du voyage ---- */
+function renderLog(t){
+  const byDate = {};
+  (t.logbook||[]).forEach(en=>{ byDate[en.date] = en; });
+  const hasDates = t.startDate && t.endDate;
+  const nb = (t.logbook||[]).length;
+
+  let body;
+  if(hasDates){
+    body = dateRange(t.startDate, t.endDate)
+      .map((d,i)=> logDayCardHTML(d, i+1, byDate[d])).join('');
+  } else {
+    const entries = [...(t.logbook||[])].sort((a,b)=> (b.date||'').localeCompare(a.date||''));
+    body = entries.length
+      ? entries.map(en=> logDayCardHTML(en.date, null, en)).join('')
+      : `<div class="empty"><div class="big">📔</div>Votre carnet est vide.<br>Renseignez les dates du voyage (✎) pour un découpage jour par jour.</div>`;
+  }
+
+  el('view').innerHTML = `
+    <section>
+      <div class="section-head">
+        <h2>Carnet de bord</h2>
+        <span class="muted">${nb} entrée${nb>1?'s':''}</span>
+      </div>
+      <p class="muted" style="margin:-2px 0 12px">À remplir le soir : vos excursions et vos photos du jour.</p>
+      <div class="row2" style="margin-bottom:14px">
+        <button class="btn ghost" onclick="shareLog()" ${nb?'':'disabled style="opacity:.45"'}>📤 Partager</button>
+        <button class="btn ghost" onclick="exportLog()" ${nb?'':'disabled style="opacity:.45"'}>⬇️ Exporter</button>
+      </div>
+      ${hasDates ? '' : `<button class="btn" onclick="openLogEditor(todayISO(), null)">＋ Nouvelle entrée</button><div class="spacer"></div><div class="spacer"></div>`}
+      ${body}
+    </section>`;
+}
+
+/** Carte d'un jour : vide (invite à écrire) ou remplie (résumé). */
+function logDayCardHTML(date, dayNum, en){
+  const t = currentTrip();
+  const head = `<div class="log-date">${dayNum?`<span class="ag-num">J${dayNum}</span> `:''}${weekdayLabel(date)} ${fmtDate(date)}</div>`;
+  if(!en){
+    return `<div class="log-card empty-day" onclick="openLogEditor('${date}', null)">
+      ${head}<div class="add-day">＋ Ajouter le récit de ce jour</div></div>`;
+  }
+  const excs = (en.excursionIds||[]).map(id=>(t.excursions||[]).find(e=>e.id===id)).filter(Boolean);
+  const chips = excs.map(e=>`<span class="mini-chip">🗺️ ${esc(e.name)}</span>`).join('');
+  const photos = (en.photos||[]).slice(0,4).map(u=>`<div class="thumb ro" style="background-image:url('${u}')"></div>`).join('');
+  const more = (en.photos||[]).length>4 ? `<div class="thumb ro more">+${en.photos.length-4}</div>` : '';
+  return `
+  <div class="log-card">
+    ${head}
+    ${en.title?`<h3>${esc(en.title)}</h3>`:''}
+    ${chips?`<div class="chips">${chips}</div>`:''}
+    ${en.text?`<p class="log-text">${esc(en.text)}</p>`:''}
+    ${photos?`<div class="thumbs">${photos}${more}</div>`:''}
+    <div class="card-actions">
+      <button class="btn ghost sm" onclick="openLogEditor('${date}','${en.id}')">Modifier</button>
+      <button class="btn warn sm" onclick="deleteLog('${en.id}')">Supprimer</button>
+    </div>
+  </div>`;
+}
+function deleteLog(id){
+  const t = currentTrip();
+  if(!confirm('Supprimer cette entrée du carnet ?')) return;
+  t.logbook = t.logbook.filter(e=>e.id!==id);
+  save(); renderTrip();
+}
+
+/* ---- Éditeur pleine page (meilleure UX qu'une modale) ---- */
+function openLogEditor(date, id){
+  route.screen = 'logedit';
+  route.logDate = date || todayISO();
+  route.logId   = id || null;
+  render();
+}
+function goLog(){ route.screen='trip'; route.tab='log'; render(); }
+
+function renderLogEditor(){
+  const t = currentTrip();
+  if(!t){ goDashboard(); return; }
+  const en = route.logId
+    ? (t.logbook||[]).find(x=>x.id===route.logId)
+    : (t.logbook||[]).find(x=>x.date===route.logDate);
+  const date = en ? en.date : (route.logDate||todayISO());
+  route.logId = en ? en.id : null;
+  logPhotos = en ? (en.photos||[]).slice() : [];
+
+  el('fab').style.display = 'none';
+  el('bottombar').style.display = 'none';
+  el('topbar').innerHTML = `
+    <button class="back" onclick="goLog()" aria-label="Retour">‹</button>
+    <div class="title"><div class="kicker">${esc(t.name)} · carnet</div><h1 class="small">Récit du jour</h1></div>
+    <button class="back btn-save" onclick="saveLogEntry()">Enregistrer</button>`;
+
+  const excChecks = (t.excursions||[]).length
+    ? (t.excursions||[]).map(e=>`
+        <label class="check-row">
+          <input type="checkbox" value="${e.id}" ${(en?.excursionIds||[]).includes(e.id)?'checked':''} />
+          <span>${esc(e.name)}</span>
+        </label>`).join('')
+    : `<span class="muted">Aucune excursion dans ce voyage.</span>`;
+
+  el('view').innerHTML = `
+    <section class="log-editor">
+      <div class="row2">
+        <label class="field"><span>Date</span><input type="date" id="l-date" value="${esc(date)}" /></label>
+        <label class="field"><span>Titre</span><input id="l-title" value="${esc(en?.title||'')}" placeholder="ex : Journée à Florence" /></label>
+      </div>
+      <label class="field"><span>Récit de la journée</span>
+        <textarea id="l-text" style="min-height:170px" placeholder="Ce qu'on a fait, vu, mangé, ressenti…">${esc(en?.text||'')}</textarea></label>
+      <div class="field">
+        <span style="display:block;font-size:12px;color:var(--ink-soft);margin-bottom:6px;font-weight:600">Excursions faites ce jour</span>
+        <div class="check-list">${excChecks}</div>
+      </div>
+      <label class="field"><span>Photos (stockées sur l'appareil)</span>
+        <input type="file" accept="image/*" multiple onchange="handleLogPhotos(this)" /></label>
+      <div id="log-photos" class="thumbs" style="margin-bottom:16px"></div>
+      <button class="btn" onclick="saveLogEntry()">Enregistrer</button>
+      <div class="spacer"></div>
+      ${route.logId?`<button class="btn warn" onclick="deleteLogEntry()">🗑️ Supprimer cette entrée</button><div class="spacer"></div>`:''}
+      <button class="btn ghost" onclick="goLog()">Annuler</button>
+      <div class="spacer"></div>
+    </section>`;
+  renderLogPhotos();
+}
+function saveLogEntry(){
+  const t = currentTrip();
+  const date = $('#l-date').value || todayISO();
+  const excursionIds = [...document.querySelectorAll('#view .check-list input:checked')].map(c=>c.value);
+  const data = { date, title:$('#l-title').value.trim(), text:$('#l-text').value.trim(), excursionIds, photos:logPhotos.slice() };
+  if(!data.title && !data.text && !excursionIds.length && !data.photos.length){
+    toast('Ajoutez une note, une excursion ou une photo.'); return;
+  }
+  if(!Array.isArray(t.logbook)) t.logbook = [];
+  let id = route.logId;
+  if(!id){ const ex = t.logbook.find(x=>x.date===date); if(ex) id = ex.id; }   /* fusionne par date */
+  if(id){ Object.assign(t.logbook.find(x=>x.id===id), data); }
+  else  { t.logbook.push({ id:uid(), ...data }); }
+  save(); toast('✓ Entrée enregistrée'); goLog();
+}
+function deleteLogEntry(){
+  const t = currentTrip();
+  if(!route.logId){ goLog(); return; }
+  if(!confirm('Supprimer cette entrée du carnet ?')) return;
+  t.logbook = t.logbook.filter(e=>e.id!==route.logId);
+  save(); goLog();
+}
+
+/* ---- Export & partage ---- */
+function slug(s){ return (s||'carnet').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'carnet'; }
+
+/** Recap texte du carnet (pour partage par message). */
+function buildLogText(t){
+  const entries = [...(t.logbook||[])].sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+  let s = `📔 Carnet de bord — ${t.name}\n${tripDestLabel(t)} · ${fmtRange(t.startDate,t.endDate)}\n`;
+  entries.forEach(en=>{
+    const excs = (en.excursionIds||[]).map(id=>(t.excursions||[]).find(e=>e.id===id)).filter(Boolean).map(e=>e.name);
+    s += `\n📅 ${fmtDate(en.date)}${en.title?` — ${en.title}`:''}\n`;
+    if(excs.length) s += `Excursions : ${excs.join(', ')}\n`;
+    if(en.text) s += `${en.text}\n`;
+    if((en.photos||[]).length) s += `(${en.photos.length} photo${en.photos.length>1?'s':''})\n`;
+  });
+  return s.trim();
+}
+/** Carnet autonome en HTML (photos incluses) pour export/partage de fichier. */
+function buildLogHTML(t){
+  const entries = [...(t.logbook||[])].sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+  const sections = entries.map(en=>{
+    const excs = (en.excursionIds||[]).map(id=>(t.excursions||[]).find(e=>e.id===id)).filter(Boolean);
+    const chips = excs.map(e=>`<span class="c">🗺️ ${esc(e.name)}</span>`).join('');
+    const ph = (en.photos||[]).map(u=>`<img src="${u}" alt="">`).join('');
+    return `<section><h2>${esc(fmtDate(en.date))}${en.title?` — ${esc(en.title)}`:''}</h2>
+      ${chips?`<p class="chips">${chips}</p>`:''}
+      ${en.text?`<p>${esc(en.text).replace(/\n/g,'<br>')}</p>`:''}
+      ${ph?`<div class="ph">${ph}</div>`:''}</section>`;
+  }).join('');
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Carnet — ${esc(t.name)}</title>
+<style>
+  body{font-family:Georgia,serif;max-width:680px;margin:0 auto;padding:24px;color:#25282E;background:#EFE7D8}
+  header{border-bottom:2px solid #2B5D82;padding-bottom:12px;margin-bottom:18px}
+  h1{margin:0;color:#2B5D82} header p{margin:4px 0 0;color:#6E6A60}
+  section{background:#FAF5EC;border:1px solid #DBCEB8;border-radius:14px;padding:14px 16px;margin-bottom:14px}
+  h2{margin:0 0 8px;font-size:18px;color:#2B5D82}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+  .c{font-size:12px;background:#EFE7D8;border:1px solid #DBCEB8;border-radius:999px;padding:3px 9px;color:#2B5D82}
+  .ph{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .ph img{width:150px;height:150px;object-fit:cover;border-radius:10px;border:1px solid #DBCEB8}
+  p{line-height:1.5}
+</style></head><body>
+<header><h1>${esc(t.name)}</h1><p>${esc(tripDestLabel(t))} · ${esc(fmtRange(t.startDate,t.endDate))}</p></header>
+${sections||'<section><p>Carnet vide.</p></section>'}
+</body></html>`;
+}
+async function shareLog(){
+  const t = currentTrip();
+  if(!(t.logbook||[]).length){ toast('Carnet vide — rien à partager.'); return; }
+  const text = buildLogText(t);
+  if(navigator.share){
+    try{ await navigator.share({ title:`Carnet — ${t.name}`, text }); return; }
+    catch(e){ if(e && e.name==='AbortError') return; }
+  }
+  if(navigator.clipboard){
+    try{ await navigator.clipboard.writeText(text); toast('📋 Carnet copié — collez-le dans un message'); return; }catch(e){}
+  }
+  openSheet(`<h2>Partager le carnet</h2><div class="sub">Copiez ce texte et envoyez-le à vos proches.</div>
+    <textarea style="min-height:240px">${esc(text)}</textarea><div class="spacer"></div>
+    <button class="btn ghost" onclick="closeSheet()">Fermer</button>`);
+}
+async function exportLog(){
+  const t = currentTrip();
+  if(!(t.logbook||[]).length){ toast('Carnet vide — rien à exporter.'); return; }
+  const html = buildLogHTML(t);
+  const blob = new Blob([html], { type:'text/html' });
+  const fname = `carnet-${slug(t.name)}.html`;
+  /* Essai : partage du fichier (Messages, WhatsApp…) si supporté */
+  try{
+    const file = new File([blob], fname, { type:'text/html' });
+    if(navigator.canShare && navigator.canShare({ files:[file] })){
+      await navigator.share({ files:[file], title:`Carnet — ${t.name}` });
+      return;
+    }
+  }catch(e){ if(e && e.name==='AbortError') return; }
+  /* Repli : téléchargement du fichier */
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download=fname; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 4000);
+  toast('⬇️ Carnet exporté (fichier HTML)');
+}
+
+
+/* ==================================================================
+   12. DÉMARRAGE
+   ================================================================== */
+render();
+
+/* Synchro au démarrage (récupère un carnet plus récent depuis le NAS). */
+syncPull();
+/* Re-synchronise quand on retrouve le réseau (envoi des modifs hors-ligne). */
+window.addEventListener('online', ()=>{ if(syncEnabled()){ syncPush(); syncPull(); } });
+
+/* Recalcule la taille de la carte quand l'orientation change */
+window.addEventListener('resize', ()=>{ if(lifemap) lifemap.invalidateSize(); });
+</script>
+</body>
+</html>

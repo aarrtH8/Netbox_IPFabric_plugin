@@ -20,7 +20,9 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql+psycopg2://horizon:horizon@db:5432/horizon
-      SECRET_KEY: ${SECRET_KEY:-dev-secret-change-me}
+      # Clé(s) d'accès (sans mot de passe). Vide = clé auto-générée au démarrage.
+      ACCESS_KEYS: ${ACCESS_KEYS:-}
+      AUTO_KEY_FILE: /data/access_key.txt
       CORS_ORIGINS: '["http://localhost:5173","http://localhost:8000"]'
       MEDIA_BACKEND: local
       MEDIA_LOCAL_DIR: /data/media
@@ -29,8 +31,10 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - media:/data/media
+      # /data persiste les photos (/data/media) ET la clé auto-générée
+      # (/data/access_key.txt, hors du dossier public /media).
+      - appdata:/data
 
 volumes:
   pgdata:
-  media:
+  appdata:

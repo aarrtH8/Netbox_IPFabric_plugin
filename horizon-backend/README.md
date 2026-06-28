@@ -53,7 +53,7 @@ pas. L'app doit rester utilisable dans l'avion, sans réseau.
 | API | **Python 3.11 + FastAPI** | Async, typage Pydantic, OpenAPI auto, démarrage rapide. Aligné avec l'écosystème Python du dépôt. |
 | Base de données | **PostgreSQL 15** | Relationnel adapté (voyages → hôtels/excursions…), `JSONB` pour la souplesse, robuste. |
 | ORM / migrations | **SQLAlchemy 2 + Alembic** | Standard, async-ready, migrations versionnées. |
-| Auth | **JWT** (access court + refresh) ou **magic-link e-mail** | Sans mot de passe = friction minimale sur mobile (recommandé). Fallback e-mail+mot de passe inclus. |
+| Auth | **Clé d'accès pré-partagée** (sans mot de passe) | Aucun compte ni e-mail à gérer. La clé EST le credential (`Authorization: Bearer <clé>`). Idéal pour un NAS familial. Même clé sur 2 appareils = même carnet. |
 | Stockage photos | **Objet S3-compatible** (AWS S3, Cloudflare R2, MinIO) | Sort les photos de la base et du `localStorage`. URLs signées. |
 | Cache / files | **Redis** (optionnel, phase 2) | Rate-limiting, files d'envoi d'e-mails. |
 | Déploiement | **Docker + docker-compose** → Fly.io / Railway / VPS | Reproductible ; `docker-compose.yml` fourni. |
@@ -139,20 +139,20 @@ vraies images, et la base reste légère.
 
 ## 6. API REST (v1) — vue d'ensemble
 
+Toutes les routes (sauf `/health` et le partage public) attendent l'en-tête
+`Authorization: Bearer <clé d'accès>`.
+
 | Méthode | Route | Rôle |
 |---|---|---|
-| `POST` | `/auth/magic-link` | Envoie un lien de connexion par e-mail |
-| `POST` | `/auth/verify` | Échange le token e-mail contre un JWT |
-| `POST` | `/auth/register` `/auth/login` | Fallback e-mail + mot de passe |
-| `POST` | `/auth/refresh` | Renouvelle l'access token |
-| `GET`  | `/me` | Profil de l'utilisateur courant |
+| `GET`  | `/auth/me` | Valide la clé, renvoie l'identité du carnet |
 | `GET`  | `/state` | État complet (sync phase 1) |
-| `PUT`  | `/state` | Remplace l'état (concurrence optimiste) |
+| `PUT`  | `/state` | Remplace l'état (concurrence optimiste, 409 si conflit) |
 | `POST` | `/sync` | Sync delta (phase 2) |
 | `GET/POST/PATCH/DELETE` | `/trips`, `/trips/{id}` | CRUD granulaire (phase 2) |
-| `POST` | `/media/presign` | URL d'upload signée pour une photo |
-| `POST` | `/trips/{id}/share` | Crée un lien public lecture seule |
-| `GET`  | `/share/{token}` | Rendu public d'un carnet (no auth) |
+| `POST` | `/media/presign` | URL d'upload pour une photo |
+| `PUT`  | `/media/{key}` | Réception de l'upload (backend local/NAS) |
+| `POST` | `/trips/{id}/share` | Crée un lien public lecture seule (phase 2) |
+| `GET`  | `/share/{token}` | Rendu public d'un carnet, sans clé (phase 2) |
 
 OpenAPI complet auto-généré sur `/docs` une fois le serveur lancé.
 
@@ -160,12 +160,17 @@ OpenAPI complet auto-généré sur `/docs` une fois le serveur lancé.
 
 ## 7. Sécurité
 
-- JWT signés (HS256 via `SECRET_KEY`, ou RS256), access ~15 min + refresh.
-- Mots de passe : **Argon2** (ou bcrypt). Jamais en clair.
-- Autorisation : chaque requête est filtrée par `user_id` (un utilisateur ne
-  voit que ses voyages ; les membres pour les voyages partagés).
+- **Clé d'accès** : longue, aléatoire (`secrets.token_urlsafe`), stockée côté
+  serveur uniquement en **SHA-256** (jamais en clair). Le client l'envoie en
+  `Authorization: Bearer <clé>`.
+- **HTTPS obligatoire** en production : la clé transite à chaque requête — elle
+  doit être chiffrée en transit (Cloudflare Tunnel ou reverse proxy Synology
+  avec Let's Encrypt, cf. §10). En clair sur HTTP = clé exposée.
+- Autorisation : chaque requête est filtrée par `user_id` (une clé ne voit que
+  son carnet).
+- Pour révoquer un appareil perdu : changer la clé (`ACCESS_KEYS`) → l'ancienne
+  ne fonctionne plus.
 - CORS restreint à l'origine de l'app.
-- Rate-limiting sur l'auth (anti-bruteforce) — Redis en phase 2.
 - Validation stricte (Pydantic) : bornes sur `radius`, `price`, longueurs.
 - Proxy géocodage : router Nominatim côté serveur évite d'exposer l'IP du
   client et permet de respecter la politique d'usage (cache + User-Agent).
@@ -176,8 +181,9 @@ OpenAPI complet auto-généré sur `/docs` une fois le serveur lancé.
 
 ## 8. Feuille de route
 
-- **Phase 1 (MVP, ~1–2 sem.)** : Auth magic-link, `GET/PUT /state`, presign
-  photos, wrapper `save()/load()` côté front. → sauvegarde + multi-appareils.
+- **Phase 1 (MVP — ✅ livré dans ce dossier)** : auth par clé d'accès,
+  `GET/PUT /state`, presign + upload photos, et **intégration côté front déjà
+  faite** dans `frontend/carnetdevoyage.html`. → sauvegarde + multi-appareils.
 - **Phase 2 (~2–3 sem.)** : Modèle relationnel, `/sync` delta, liens de
   partage publics, co-édition (trip_members).
 - **Phase 3** : météo réelle (proxy + cache), notifications PWA (rappels
@@ -189,24 +195,29 @@ OpenAPI complet auto-généré sur `/docs` une fois le serveur lancé.
 
 ```bash
 cd horizon-backend
-cp .env.example .env            # ajuster SECRET_KEY
+cp .env.example .env            # définir ACCESS_KEYS (ou laisser vide)
 docker compose up --build       # API + PostgreSQL
 # → http://localhost:8000/docs  (Swagger)
 ```
 
-Sans Docker :
+Sans Docker (SQLite, zéro install BDD) :
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export DATABASE_URL=sqlite+aiosqlite:///./horizon.db   # SQLite pour tester
 uvicorn app.main:app --reload
+# Au 1er démarrage sans ACCESS_KEYS, une clé est générée et affichée dans la
+# console (et écrite dans ./access_key.txt). Collez-la dans l'app (bouton ☁️).
 ```
 
-Le squelette implémente **la phase 1 complète** (auth e-mail+mot de passe,
-`GET/PUT /state` avec concurrence optimiste, presign de photos en stockage
-local par défaut) et fournit les **modèles relationnels** prêts pour la phase 2.
-Voir `app/` et `app/routers/`.
+**Connecter l'app** : ouvrir `frontend/carnetdevoyage.html`, toucher le bouton
+**☁️** (en-tête), saisir l'adresse de l'API (`http://localhost:8000/api/v1` en
+local) et la clé d'accès. C'est tout — la synchro démarre.
+
+Le squelette implémente **la phase 1 complète** (auth par clé d'accès,
+`GET/PUT /state` avec concurrence optimiste, upload de photos en stockage
+local/NAS) et fournit les **modèles relationnels** prêts pour la phase 2.
+Voir `app/`, `app/routers/` et `frontend/carnetdevoyage.html`.
 
 ---
 
@@ -224,12 +235,29 @@ toujours allumé, est un excellent hôte pour ce type d'app familiale.
 | Load-balancer / autoscale | Inutile : un conteneur unique. |
 
 → Pour ce cas, utiliser **`docker-compose.nas.yml`** (un seul service, SQLite,
-photos sur un dossier du NAS). La plupart des NAS lancent Docker via
-**Container Manager** (Synology) ou **Container Station** (QNAP).
+photos sur un dossier du NAS).
+
+### Pas à pas Synology (Container Manager / DSM 7)
+
+1. **Activer Docker** : Centre de paquets → installer **Container Manager**.
+2. **Copier le projet** : déposer le dossier `horizon-backend/` dans un dossier
+   partagé, ex. `/volume1/docker/horizon/` (File Station).
+3. **Créer le projet** : Container Manager → *Projet* → *Créer* → chemin =
+   `/volume1/docker/horizon`, fichier compose = `docker-compose.nas.yml`.
+4. **Clé d'accès** : soit définir `ACCESS_KEYS` dans le compose (une clé longue
+   de votre choix), soit laisser vide → une clé est générée et écrite dans
+   `/volume1/docker/horizon/data/access_key.txt`. Récupérez-la dans File Station.
+5. **Lancer**. L'API écoute sur le port `8000` du NAS.
+6. **Synchroniser l'app** : ouvrir `carnetdevoyage.html`, bouton **☁️**, saisir
+   `https://<votre-domaine>/api/v1` + la clé. Idem sur le téléphone (même clé).
+
+En ligne de commande (SSH) c'est l'équivalent de :
 
 ```bash
-# Sur le NAS (SSH) ou via l'UI Docker :
-SECRET_KEY=$(openssl rand -hex 32) docker compose -f docker-compose.nas.yml up -d
+cd /volume1/docker/horizon
+# clé fournie :
+ACCESS_KEYS="une-cle-longue-et-secrete" docker compose -f docker-compose.nas.yml up -d
+# …ou clé auto-générée : lancer sans ACCESS_KEYS puis lire data/access_key.txt
 ```
 
 Ajuster le montage `/volume1/docker/horizon/...` au chemin réel de ton NAS.
@@ -237,8 +265,8 @@ Ajuster le montage `/volume1/docker/horizon/...` au chemin réel de ton NAS.
 ### Le vrai sujet : accès depuis l'extérieur + HTTPS
 
 L'app a besoin de **HTTPS** (contexte sécurisé requis par la PWA, la
-géolocalisation, l'appareil photo, et pour protéger les JWT). Trois options,
-de la plus simple à la plus « réseau » :
+géolocalisation, l'appareil photo, et pour chiffrer la clé d'accès en transit).
+Trois options, de la plus simple à la plus « réseau » :
 
 1. **Cloudflare Tunnel** *(recommandé)* — un conteneur `cloudflared` expose
    l'API en `https://carnet.tondomaine.fr` **sans ouvrir de port** sur ta box,

@@ -34,11 +34,13 @@ def _now() -> dt.datetime:
 # Comptes
 # ----------------------------------------------------------------------------
 class User(Base):
+    """Identité = une clé d'accès (pas d'e-mail ni de mot de passe)."""
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
-    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    # SHA-256 de la clé d'accès (la clé en clair n'est jamais stockée).
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    label: Mapped[str] = mapped_column(String(80), default="carnet")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     state: Mapped["UserState"] = relationship(back_populates="user", uselist=False, cascade="all, delete-orphan")
